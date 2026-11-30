@@ -32,7 +32,7 @@ struct FullPlayerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
             }
             if showBanner, let ch = pc.current {
-                InfoBanner(channel: ch, progs: progs, now: now, paused: paused)
+                InfoBanner(channel: ch, progs: progs, now: now, paused: paused, tags: pc.streamTags())
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             RemoteInput(onPress: handle, onFocus: { _ in }, allowLeave: { _ in false })
@@ -81,6 +81,7 @@ struct InfoBanner: View {
     let progs: [Programme]
     let now: Date
     let paused: Bool
+    var tags: [String] = []
 
     var body: some View {
         let live = progs.first { $0.start <= now && $0.stop > now }
@@ -95,6 +96,12 @@ struct InfoBanner: View {
                     Text(channel.name).font(.system(size: 36, weight: .heavy)).lineLimit(1)
                     Text(channel.group).font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text2).lineLimit(1)
                         .padding(.horizontal, 14).padding(.vertical, 4).background(Capsule().fill(Color.white.opacity(0.12)))
+                    ForEach(tags, id: \.self) { t in
+                        Text(t).font(.system(size: 20, weight: .heavy)).monospacedDigit()
+                            .foregroundStyle(t.hasPrefix("4K") || t.hasPrefix("1080") ? Theme.ink : .white)
+                            .padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(Capsule().fill(t.hasPrefix("4K") || t.hasPrefix("1080") ? Theme.accent : Color.white.opacity(0.18)))
+                    }
                 }
                 if let p = live {
                     HStack(spacing: 14) {

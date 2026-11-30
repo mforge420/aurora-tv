@@ -36,6 +36,40 @@ final class PlayerController: ObservableObject {
         play(list[(i + d + list.count) % list.count], in: list)
     }
 
+    /// What's actually playing: resolution, frame rate, bitrate (read live from the player)
+    func streamTags() -> [String] {
+        guard let item = player.currentItem, item.status == .readyToPlay else { return [] }
+        var tags: [String] = []
+        let size = item.presentationSize
+        if size.height > 0 {
+            let h = Int(size.height.rounded()), w = Int(size.width.rounded())
+            let label: String
+            switch max(h, w * 9 / 16) {
+            case 2000...: label = "4K"
+            case 1400..<2000: label = "1440p"
+            case 1000..<1400: label = "1080p"
+            case 700..<1000: label = "720p"
+            case 560..<700: label = "576p"
+            case 470..<560: label = "480p"
+            default: label = "\(h)p"
+            }
+            tags.append(h < 700 ? "\(label) SD" : label)
+        }
+        let fps = item.tracks.compactMap { t -> Float? in
+            let f = t.currentVideoFrameRate
+            return f > 1 ? f : nil
+        }.first ?? item.asset.tracks(withMediaType: .video).first.map { $0.nominalFrameRate }.flatMap { $0 > 1 ? $0 : nil }
+        if let f = fps {
+            let r = (f * 100).rounded() / 100
+            tags.append(abs(r - r.rounded()) < 0.05 ? "\(Int(r.rounded())) fps" : String(format: "%.2f fps", r))
+        }
+        if let ev = item.accessLog()?.events.last {
+            let bps = ev.indicatedBitrate > 0 ? ev.indicatedBitrate : ev.observedBitrate
+            if bps > 0 { tags.append(bps >= 1_000_000 ? String(format: "%.1f Mb/s", bps / 1_000_000) : "\(Int(bps / 1000)) kb/s") }
+        }
+        return tags
+    }
+
     func stop() {
         player.replaceCurrentItem(with: nil)
         statusObs = nil
