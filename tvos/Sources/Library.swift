@@ -56,6 +56,13 @@ final class Library: ObservableObject {
         } else if let u = s.updated, Date().timeIntervalSince1970 * 1000 - u > 24 * 3600e3 {
             Task { try? await self.refresh(s) }   // daily refresh in the background
         }
+        loadGuide()
+    }
+
+    /// TV guide for the active playlist (cached; refreshed every 12 h or when its address changes)
+    func loadGuide(force: Bool = false) {
+        guard let s = active, let c = catalogs[s.id] else { return }
+        Task { await EPGStore.shared.ensure(s, c, force: force) }
     }
 
     // MARK: playlists
@@ -101,7 +108,7 @@ final class Library: ObservableObject {
             sources[i].liveCount = cat.channels.count
             saveSources()
         }
-        if src.id == active?.id { rebuild() }
+        if src.id == active?.id { rebuild(); loadGuide() }
     }
 
     func refreshAll() async {
@@ -110,9 +117,10 @@ final class Library: ObservableObject {
 
     func update(_ s: Source) {
         guard let i = sources.firstIndex(where: { $0.id == s.id }) else { return }
+        let guideChanged = sources[i].epgUrl != s.epgUrl
         sources[i] = s
         saveSources()
-        if s.id == active?.id { rebuild() }
+        if s.id == active?.id { rebuild(); if guideChanged { loadGuide() } }
     }
 
     func remove(_ id: String) {
@@ -192,6 +200,9 @@ final class Library: ObservableObject {
 
     // MARK: guide (stage 1: the provider's short EPG for now / next)
     func programmes(for ch: Channel) async -> [Programme] {
+        let now = Date()
+        let full = EPGStore.shared.programmes(for: ch, from: now.addingTimeInterval(-3 * 3600), to: now.addingTimeInterval(12 * 3600))
+        if !full.isEmpty { return full }
         if let c = epgCache[ch.id], Date().timeIntervalSince(c.0) < 600 { return c.1 }
         guard let sid = ch.streamId, let s = sources.first(where: { $0.id == ch.sourceId }), s.type == .xtream else { return [] }
         let p = (try? await XtreamClient(source: s).shortEPG(streamId: sid)) ?? []

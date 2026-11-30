@@ -5,6 +5,7 @@ struct LumoraApp: App {
     @StateObject private var lib = Library.shared
     @StateObject private var pc = PlayerController.shared
     @StateObject private var portal = Portal.shared
+    @StateObject private var epg = EPGStore.shared
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,7 @@ struct LumoraApp: App {
                 .environmentObject(lib)
                 .environmentObject(pc)
                 .environmentObject(portal)
+                .environmentObject(epg)
                 .preferredColorScheme(.dark)
         }
     }
@@ -32,7 +34,8 @@ struct RootView: View {
             } else {
                 TabView(selection: $tab) {
                     LiveView().tag(0).tabItem { Text("Live TV") }
-                    SettingsView().tag(1).tabItem { Text("Settings") }
+                    GuideView().tag(1).tabItem { Text("TV Guide") }
+                    SettingsView().tag(2).tabItem { Text("Settings") }
                 }
             }
             VStack {
@@ -46,7 +49,11 @@ struct RootView: View {
         .task {
             await lib.start()
             portal.start()
-            if UserDefaults.standard.string(forKey: "screen") == "settings" { tab = 1 }
+            switch UserDefaults.standard.string(forKey: "screen") {
+            case "guide": tab = 1
+            case "settings": tab = 2
+            default: break
+            }
         }
     }
 }

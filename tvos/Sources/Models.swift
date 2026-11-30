@@ -38,6 +38,7 @@ struct Channel: Codable, Identifiable, Hashable {
 struct Catalog: Codable {
     var channels: [Channel]
     var groupOrder: [String]
+    var epgUrl: String? = nil     // guide link from the M3U header (url-tvg / x-tvg-url)
 }
 
 struct GroupInfo: Identifiable, Hashable {

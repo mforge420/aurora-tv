@@ -8,9 +8,12 @@ enum M3U {
         var seen = Set<String>()
         var pending: (name: String, group: String, logo: String?, epg: String?)? = nil
         var idx = 0
+        var guide: String? = nil
         text.enumerateLines { raw, _ in
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("#EXTINF") {
+            if line.hasPrefix("#EXTM3U") {
+                guide = (attr(line, "url-tvg") ?? attr(line, "x-tvg-url"))?.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("#EXTINF") {
                 pending = (name(line), attr(line, "group-title") ?? "Other", attr(line, "tvg-logo"), attr(line, "tvg-id"))
             } else if !line.isEmpty, !line.hasPrefix("#"), let p = pending {
                 pending = nil
@@ -22,7 +25,7 @@ enum M3U {
                 out.append(Channel(id: "\(sourceId):\(idx)", num: idx, name: p.name, group: g, logo: p.logo.flatMap(nonEmpty), url: line, epgId: p.epg.flatMap(nonEmpty), streamId: nil, sourceId: sourceId))
             }
         }
-        return Catalog(channels: out, groupOrder: order)
+        return Catalog(channels: out, groupOrder: order, epgUrl: guide.flatMap(nonEmpty))
     }
 
     /// Channel name: text after the first comma that is outside quotes
