@@ -32,8 +32,12 @@ struct SettingsView: View {
                     }
                 }
                 section("About") {
-                    Text("Lumora TV for Apple TV · version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") · early preview")
-                        .font(.system(size: 24)).foregroundStyle(Theme.text2)
+                    // a selectable row, so the screen can scroll down to it
+                    Button {} label: {
+                        Text("Lumora TV for Apple TV · version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")) · early preview")
+                            .font(.system(size: 24))
+                    }
+                    .buttonStyle(RowStyle(height: 64))
                 }
             }
             .padding(.horizontal, 90).padding(.vertical, 30)
@@ -50,6 +54,8 @@ struct SettingsView: View {
             Text(title).font(.system(size: 40, weight: .heavy))
             content()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()        // ▼ from anywhere in a section moves into the next one
     }
 
     private func playlistRow(_ s: Source) -> some View {
@@ -66,9 +72,12 @@ struct SettingsView: View {
                     .font(.system(size: 22)).foregroundStyle(Theme.muted)
             }
             Spacer()
+            HStack(spacing: 20) {
             if !isActive { Button("Use") { lib.setActive(s.id) }.buttonStyle(PillStyle(primary: true)) }
             Button("Refresh") { Task { do { try await lib.refresh(s); lib.show("\(s.name) updated") } catch { lib.show(error.localizedDescription) } } }.buttonStyle(PillStyle())
             if s.remoteId == nil { Button("Remove") { confirmRemove = s }.buttonStyle(PillStyle()) }
+            }
+            .focusSection()
         }
         .padding(26)
         .background(RoundedRectangle(cornerRadius: 24).fill(Theme.card))
