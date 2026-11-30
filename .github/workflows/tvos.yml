@@ -73,6 +73,7 @@ jobs:
           plutil -p "$APP/Info.plist" >> out/launch.txt 2>&1 || true
           xcrun simctl install $UDID "$APP" >> out/launch.txt 2>&1 || echo "install exit $?" >> out/launch.txt
           xcrun simctl listapps $UDID 2>/dev/null | grep -A3 -i lumora >> out/launch.txt || true
+          sleep 8; shot 0-home
           run 1-welcome 20
           run 2-live 35 -demoServer http://127.0.0.1:9191
           run 3-player 30 -screen player
