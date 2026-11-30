@@ -59,13 +59,23 @@ jobs:
           xcrun simctl bootstatus $UDID -b
           APP=$(find tvos/build/Build/Products -maxdepth 2 -name LumoraTV.app | head -1)
           shot() { xcrun simctl io $UDID screenshot "out/$1.png" || true; }
-          run() { xcrun simctl terminate $UDID app.lumoratv.tv 2>/dev/null || true; xcrun simctl launch --stdout=out/app-$1.log --stderr=out/app-$1.err $UDID app.lumoratv.tv "${@:3}" || true; sleep $2; shot $1; }
-          xcrun simctl install $UDID "$APP"
+          run() {
+            xcrun simctl terminate $UDID app.lumoratv.tv >/dev/null 2>&1 || true
+            echo "== launch $1 ${@:3}" >> out/launch.txt
+            xcrun simctl launch $UDID app.lumoratv.tv "${@:3}" >> out/launch.txt 2>&1 || echo "launch exit $?" >> out/launch.txt
+            sleep $2; shot $1
+          }
+          echo "app: $APP" > out/launch.txt
+          ls -la "$APP" >> out/launch.txt 2>&1
+          plutil -p "$APP/Info.plist" >> out/launch.txt 2>&1 || true
+          xcrun simctl install $UDID "$APP" >> out/launch.txt 2>&1 || echo "install exit $?" >> out/launch.txt
+          xcrun simctl listapps $UDID 2>/dev/null | grep -A3 -i lumora >> out/launch.txt || true"
           run 1-welcome 20
           run 2-live 35 -demoServer http://127.0.0.1:9191
           run 3-player 30 -screen player
           run 4-settings 20 -screen settings
-          xcrun simctl spawn $UDID log show --last 3m --predicate 'process == "LumoraTV"' --style compact > out/device.log 2>/dev/null || true
+          xcrun simctl spawn $UDID log show --last 4m --predicate 'process == "LumoraTV" OR eventMessage CONTAINS[c] "lumoratv"' --style compact > out/device.log 2>/dev/null || true
+          mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/LumoraTV* out/crashes/ 2>/dev/null || true
           tail -c 200000 out/device.log > out/device-tail.log; rm -f out/device.log
       - name: Publish results to the ci-tvos branch
         if: always()
