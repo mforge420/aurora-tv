@@ -10,6 +10,7 @@ final class PlayerController: ObservableObject {
     @Published private(set) var current: Channel?
     @Published var error: String?
     private(set) var list: [Channel] = []
+    let fps = FPSMeter()
     private var statusObs: NSKeyValueObservation?
 
     func play(_ ch: Channel, in list: [Channel]) {
@@ -26,6 +27,7 @@ final class PlayerController: ObservableObject {
                            : (it.error?.localizedDescription ?? "This channel can't be played right now")
             Task { @MainActor in self?.error = msg }
         }
+        fps.attach(to: item)
         player.replaceCurrentItem(with: item)
         player.play()
         Library.shared.addRecent(ch.id)
@@ -55,16 +57,12 @@ final class PlayerController: ObservableObject {
             }
             tags.append(h < 700 ? "\(label) SD" : label)
         }
-        let fps = item.tracks.compactMap { t -> Float? in
-            let f = t.currentVideoFrameRate
-            return f > 1 ? f : nil
-        }.first ?? item.asset.tracks(withMediaType: .video).first.map { $0.nominalFrameRate }.flatMap { $0 > 1 ? $0 : nil }
-        if let f = fps {
-            let r = (f * 100).rounded() / 100
-            tags.append(abs(r - r.rounded()) < 0.05 ? "\(Int(r.rounded())) fps" : String(format: "%.2f fps", r))
+        if let f = fps.value {
+            tags.append(abs(f - f.rounded()) < 0.02 ? "\(Int(f.rounded())) fps" : String(format: "%.2f fps", f))
         }
+        // the stream's own bitrate (declared by the provider, else measured video bitrate) — not the download speed
         if let ev = item.accessLog()?.events.last {
-            let bps = ev.indicatedBitrate > 0 ? ev.indicatedBitrate : ev.observedBitrate
+            let bps = ev.indicatedBitrate > 0 ? ev.indicatedBitrate : ev.averageVideoBitrate
             if bps > 0 { tags.append(bps >= 1_000_000 ? String(format: "%.1f Mb/s", bps / 1_000_000) : "\(Int(bps / 1000)) kb/s") }
         }
         return tags
@@ -75,6 +73,50 @@ final class PlayerController: ObservableObject {
         statusObs = nil
         current = nil
         error = nil
+    }
+}
+
+/// Measures the real frame rate from the decoded frames' timestamps (live HLS doesn't report it).
+/// Runs only while the fullscreen player is open.
+final class FPSMeter: NSObject {
+    private var output: AVPlayerItemVideoOutput?
+    private var link: CADisplayLink?
+    private var last: CMTime?
+    private var deltas: [Double] = []
+    private(set) var value: Double?
+
+    func attach(to item: AVPlayerItem) {
+        let o = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        item.add(o)
+        output = o
+        last = nil; deltas = []; value = nil
+    }
+
+    func start() {
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    func stop() { link?.invalidate(); link = nil }
+
+    @objc private func tick() {
+        guard let o = output else { return }
+        let t = o.itemTime(forHostTime: CACurrentMediaTime())
+        guard o.hasNewPixelBuffer(forItemTime: t) else { return }
+        var shown = CMTime.zero
+        _ = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown)
+        if let l = last, shown.isNumeric, l.isNumeric {
+            let d = CMTimeGetSeconds(CMTimeSubtract(shown, l))
+            if d > 0.008 && d < 0.2 { deltas.append(d); if deltas.count > 60 { deltas.removeFirst() } }
+        }
+        last = shown
+        guard deltas.count >= 12 else { return }
+        // frames we didn't poll in time show up as double gaps, so use the short end of the spread
+        let d = deltas.sorted()[deltas.count / 5]
+        let raw = 1 / d
+        let common: [Double] = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 120]
+        value = common.min { abs($0 - raw) < abs($1 - raw) }.flatMap { abs($0 - raw) / $0 < 0.04 ? $0 : nil } ?? (raw * 100).rounded() / 100
     }
 }
 

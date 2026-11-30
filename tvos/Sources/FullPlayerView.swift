@@ -49,7 +49,8 @@ struct FullPlayerView: View {
             progs = []
             if let ch = pc.current { progs = await lib.programmes(for: ch) }
         }
-        .onDisappear { if paused { pc.player.play() } }
+        .onAppear { pc.fps.start() }
+        .onDisappear { pc.fps.stop(); if paused { pc.player.play() } }
     }
 
     private func flash() { bannerUntil = Date().addingTimeInterval(6); now = Date() }
