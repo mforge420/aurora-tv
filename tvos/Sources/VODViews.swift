@@ -380,6 +380,13 @@ struct VODPlayerView: View {
     }
 
     private func finished() {
+        // engines can report "ended" while switching or when a stream drops: only a real ending counts
+        let d = pc.duration, p = pc.position
+        if d <= 0 || p < d * 0.9 {
+            if pc.error == nil && d > 0 && p < d * 0.9 && pc.engine == .vlc { return }   // VLC hiccup while starting: keep going
+            if d <= 0 { pc.error = "Playback stopped. Press Menu and try again." }
+            return
+        }
         vod.setWatched(item.id, true)
         if index + 1 < items.count {
             index += 1
