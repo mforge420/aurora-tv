@@ -50,7 +50,7 @@ struct FullPlayerView: View {
             if let ch = pc.current { progs = await lib.programmes(for: ch) }
         }
         .onAppear { pc.fps.start() }
-        .onDisappear { pc.fps.stop(); if paused { pc.player.play() } }
+        .onDisappear { pc.fps.stop(); if paused { pc.setPaused(false) } }
     }
 
     private func flash() { bannerUntil = Date().addingTimeInterval(6); now = Date() }
@@ -65,7 +65,7 @@ struct FullPlayerView: View {
             now = Date()
         case .playPause:
             paused.toggle()
-            if paused { pc.player.pause() } else { pc.player.play() }
+            pc.setPaused(paused)
             flash()
         case .menu:
             if showBanner { pinned = false; bannerUntil = Date(); now = Date() } else { dismiss() }
@@ -99,7 +99,7 @@ struct InfoBanner: View {
                         .padding(.horizontal, 14).padding(.vertical, 4).background(Capsule().fill(Color.white.opacity(0.12)))
                     ForEach(tags, id: \.self) { t in
                         Text(t).font(.system(size: 20, weight: .heavy)).monospacedDigit()
-                            .foregroundStyle(t.hasPrefix("4K") || t.hasPrefix("1080") ? Theme.ink : .white)
+                            .foregroundStyle(t.hasPrefix("4K") || t.hasPrefix("1080") ? Theme.ink : (t == "VLC" ? Color.orange : .white))
                             .padding(.horizontal, 12).padding(.vertical, 4)
                             .background(Capsule().fill(t.hasPrefix("4K") || t.hasPrefix("1080") ? Theme.accent : Color.white.opacity(0.18)))
                     }

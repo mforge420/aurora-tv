@@ -45,6 +45,11 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' });
     return res.end('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:12\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10.0,\n/media/seg.ts\n#EXTINF:10.0,\n/media/seg.ts\n#EXT-X-ENDLIST\n');
   }
+  if (/^\/live\/.+\.ts$/.test(u.pathname)) {   // raw MPEG-TS (what VLC asks for)
+    const f = path.join(__dirname, 'media', 'seg.ts');
+    res.writeHead(200, { 'content-type': 'video/mp2t', 'content-length': fs.statSync(f).size });
+    return fs.createReadStream(f).pipe(res);
+  }
   if (u.pathname.startsWith('/media/')) {
     const f = path.join(__dirname, 'media', path.basename(u.pathname));
     if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
