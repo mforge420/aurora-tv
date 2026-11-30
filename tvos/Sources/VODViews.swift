@@ -340,7 +340,13 @@ struct VODPlayerView: View {
     }
 
     private var item: PlayItem { items[index] }
-    private var showOverlay: Bool { paused || now < overlayUntil }
+    private let ciDebug = UserDefaults.standard.string(forKey: "screen") == "episodeplay"
+    private var debugLine: String {
+        let it = pc.player.currentItem
+        let size = it.map { "\(Int($0.presentationSize.width))x\(Int($0.presentationSize.height))" } ?? "-"
+        return "engine \(pc.engine == .vlc ? "vlc" : "apple") · pos \(Int(pos))/\(Int(dur)) · rate \(pc.player.rate) · item \(it == nil ? "none" : "set") · size \(size) · err \(pc.error ?? "-")"
+    }
+    private var showOverlay: Bool { paused || now < overlayUntil || ciDebug }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -352,6 +358,10 @@ struct VODPlayerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if showOverlay { overlay.transition(.opacity) }
+            if ciDebug {
+                Text(debugLine).font(.system(size: 24, weight: .bold)).padding(12).background(Color.red)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
             RemoteInput(onPress: handle, onFocus: { _ in }, allowLeave: { _ in false }).ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.25), value: showOverlay)
