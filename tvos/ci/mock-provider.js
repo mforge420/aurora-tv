@@ -66,7 +66,8 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' });
     return res.end('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:12\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10.0,\n/media/seg.ts\n#EXTINF:10.0,\n/media/seg.ts\n#EXT-X-ENDLIST\n');
   }
-  if (/^\/(movie|series)\/.+\.mp4$/.test(u.pathname)) return sendFile(req, res, path.join(__dirname, 'media', 'movie.mp4'), 'video/mp4');
+  // movie 500 (and even ids) is H.264 4:4:4, which Apple's player can't decode (→ VLC); the others are normal 4:2:0
+  if (/^\/(movie|series)\/.+\.mp4$/.test(u.pathname)) { const id = +path.basename(u.pathname, '.mp4'); return sendFile(req, res, path.join(__dirname, 'media', id % 2 ? 'movie420.mp4' : 'movie.mp4'), 'video/mp4'); }
   if (/^\/live\/.+\.ts$/.test(u.pathname)) {   // raw MPEG-TS (what VLC asks for)
     const f = path.join(__dirname, 'media', 'seg.ts');
     res.writeHead(200, { 'content-type': 'video/mp2t', 'content-length': fs.statSync(f).size });

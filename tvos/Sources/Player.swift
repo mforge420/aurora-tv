@@ -85,23 +85,25 @@ final class PlayerController: ObservableObject {
         endObs = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.onEnded?() }
         }
-        if kind == .live { fps.attach(to: item) } else { fps.detach() }   // the frame-rate reader is only polled in the live fullscreen
+        fps.attach(to: item)     // also tells us whether video frames are really being decoded
         player.replaceCurrentItem(with: item)
         if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         player.play()
-        // sound but no picture (or never starts): Apple's player can't decode this stream → VLC
+        // sound but no picture (or never starts): Apple's player can't decode this video → VLC.
+        // Checks that frames are actually decoded: the picture size alone can be known for video it can't show.
         watchdog = Task { [weak self] in
             for _ in 0..<24 {   // up to 12 s
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self, !Task.isCancelled, self.token == t, self.engine == .apple else { return }
                 guard let it = self.player.currentItem else { return }
-                if it.status == .readyToPlay, it.presentationSize != .zero { return }          // picture is showing
-                if it.status == .readyToPlay, self.player.timeControlStatus == .playing, it.presentationSize == .zero,
+                let frames = self.fps.framesFlowing()
+                if it.status == .readyToPlay, frames { return }                                   // picture is showing
+                if it.status == .readyToPlay, self.player.timeControlStatus == .playing, !frames,
                    self.player.currentTime().seconds - at > 4 {
                     self.fallBackToVLC(vlcURL, key: key, at: at, token: t); return
                 }
             }
-            if let self, self.token == t, self.engine == .apple, self.player.currentItem?.presentationSize == .zero {
+            if let self, self.token == t, self.engine == .apple, !self.fps.framesFlowing() {
                 self.fallBackToVLC(vlcURL, key: key, at: at, token: t)
             }
         }
@@ -271,10 +273,22 @@ final class FPSMeter: NSObject {
         let o = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
         item.add(o)
         output = o
-        last = nil; deltas = []; value = nil
+        last = nil; deltas = []; value = nil; sawFrame = false
     }
 
-    func detach() { output = nil; last = nil; deltas = []; value = nil }
+    private var sawFrame = false
+
+    /// true once at least one video frame has been decoded for the current item
+    func framesFlowing() -> Bool {
+        if sawFrame { return true }
+        guard let o = output else { return true }
+        let t = o.itemTime(forHostTime: CACurrentMediaTime())
+        if o.hasNewPixelBuffer(forItemTime: t) {
+            var shown = CMTime.zero
+            if o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown) != nil { sawFrame = true }
+        }
+        return sawFrame
+    }
 
     func start() {
         guard link == nil else { return }
@@ -289,7 +303,7 @@ final class FPSMeter: NSObject {
         let t = o.itemTime(forHostTime: CACurrentMediaTime())
         guard o.hasNewPixelBuffer(forItemTime: t) else { return }
         var shown = CMTime.zero
-        _ = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown)
+        if o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown) != nil { sawFrame = true }
         if let l = last, shown.isNumeric, l.isNumeric {
             let d = CMTimeGetSeconds(CMTimeSubtract(shown, l))
             if d > 0.008 && d < 0.2 { deltas.append(d); if deltas.count > 60 { deltas.removeFirst() } }

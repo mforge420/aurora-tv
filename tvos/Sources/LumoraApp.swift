@@ -55,7 +55,7 @@ struct RootView: View {
             portal.start()
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
-            case "movies", "moviedetail": tab = 2
+            case "movies", "moviedetail", "movieplay": tab = 2
             case "series", "seriesdetail", "episodeplay": tab = 3
             case "settings": tab = 4
             default: break

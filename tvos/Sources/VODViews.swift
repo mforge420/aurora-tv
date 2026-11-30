@@ -39,7 +39,8 @@ struct VODBrowser: View {
             reload()
             // test hook for the simulator (CI): open the first item's page
             let scr = UserDefaults.standard.string(forKey: "screen") ?? ""
-            if scr == (kind == .movies ? "moviedetail" : "seriesdetail") || (kind == .series && scr == "episodeplay"), let f = items.first { path.append(f) }
+            if scr == (kind == .movies ? "moviedetail" : "seriesdetail") || (kind == .series && scr == "episodeplay") || (kind == .movies && scr == "movieplay"),
+               let f = items.first { path.append(f) }
         }
         .onChange(of: vod.version) { reload() }
         .onChange(of: focus) { _, f in
@@ -198,7 +199,10 @@ struct MovieDetailView: View {
             }
             .padding(80)
         }
-        .task { info = await vod.detail(movie) }
+        .task {
+            info = await vod.detail(movie)
+            if UserDefaults.standard.string(forKey: "screen") == "movieplay" { start(fromStart: true) }   // CI
+        }
         .fullScreenCover(isPresented: Binding(get: { play != nil }, set: { if !$0 { play = nil } })) {
             if let p = play { VODPlayerView(items: [p.item], index: 0, fromStart: p.fromStart) }
         }
@@ -340,12 +344,7 @@ struct VODPlayerView: View {
     }
 
     private var item: PlayItem { items[index] }
-    private let ciDebug = UserDefaults.standard.string(forKey: "screen") == "episodeplay"
-    private var debugLine: String {
-        let it = pc.player.currentItem
-        let size = it.map { "\(Int($0.presentationSize.width))x\(Int($0.presentationSize.height))" } ?? "-"
-        return "engine \(pc.engine == .vlc ? "vlc" : "apple") · pos \(Int(pos))/\(Int(dur)) · rate \(pc.player.rate) · item \(it == nil ? "none" : "set") · size \(size) · err \(pc.error ?? "-")"
-    }
+    private let ciDebug = ["episodeplay", "movieplay"].contains(UserDefaults.standard.string(forKey: "screen") ?? "")   // keep info up in CI screenshots
     private var showOverlay: Bool { paused || now < overlayUntil || ciDebug }
 
     var body: some View {
@@ -358,10 +357,6 @@ struct VODPlayerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if showOverlay { overlay.transition(.opacity) }
-            if ciDebug {
-                Text(debugLine).font(.system(size: 24, weight: .bold)).padding(12).background(Color.red)
-                    .frame(maxHeight: .infinity, alignment: .top)
-            }
             RemoteInput(onPress: handle, onFocus: { _ in }, allowLeave: { _ in false }).ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.25), value: showOverlay)
