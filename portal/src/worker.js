@@ -221,9 +221,26 @@ async function handleAdmin(req, env, path) {
   }
   // ---- settings (outside ratings key; never sent back, only its last 4 characters)
   if (path === '/api/settings' && m === 'GET') {
-    const k = await omdbKey(env);
-    const at = (await env.DB.prepare("SELECT v FROM meta WHERE k = 'omdb_at'").first())?.v;
-    return json({ omdb: k ? { set: true, hint: k.slice(-4), at: Number(at) || null } : { set: false } });
+    const [k, mk] = await Promise.all([omdbKey(env), mdbKey(env)]);
+    const at = async (n) => Number((await env.DB.prepare('SELECT v FROM meta WHERE k = ?').bind(n).first())?.v) || null;
+    return json({ omdb: k ? { set: true, hint: k.slice(-4), at: await at('omdb_at') } : { set: false },
+      mdblist: mk ? { set: true, hint: mk.slice(-4), at: await at('mdb_at') } : { set: false } });
+  }
+  if (path === '/api/settings/mdblist' && m === 'PUT') {
+    const key = str((await body(req)).key, 80).replace(/\s/g, '');
+    if (!/^[\w-]{8,64}$/.test(key)) return err(400, 'That doesn\'t look like an MDBList key');
+    const j = await mdbById(key, 'tt0111161', 'movie');
+    if (!j) return err(400, 'MDBList didn\'t answer. Try again in a minute.');
+    if (j.error) return err(400, j.error);
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('mdb_key', ?)").bind(key),
+      env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('mdb_at', ?)").bind(String(now())),
+    ]);
+    return json({ ok: true, sample: mdbOut(j) });
+  }
+  if (path === '/api/settings/mdblist' && m === 'DELETE') {
+    await env.DB.prepare("DELETE FROM meta WHERE k IN ('mdb_key', 'mdb_at')").run();
+    return json({ ok: true });
   }
   if (path === '/api/settings/omdb' && m === 'PUT') {
     const key = str((await body(req)).key, 64).replace(/\s/g, '');
@@ -445,9 +462,7 @@ async function omdbFetch(key, params) {
   if (r.status === 401 || /invalid api key|limit reached/i.test(j.Error || '')) return { error: j.Error || 'OMDb refused the key' };
   return j;
 }
-async function lookupRatings(env, q) {
-  const key = await omdbKey(env);
-  if (!key) return { configured: false };
+async function omdbLookup(env, q, key) {
   const type = q.type === 'series' ? 'series' : 'movie';
   const { title, year: y2 } = cleanTitle(q.t);
   const year = /^(19|20)\d\d$/.test(q.y || '') ? q.y : y2;
@@ -473,6 +488,91 @@ async function lookupRatings(env, q) {
   const out = j.Response === 'True' ? omdbOut(j) : { found: false, query: title };
   await env.FILES.put(ck, JSON.stringify(out), { expirationTtl: (out.found ? 30 : 7) * 86400 });
   return { configured: true, ...out };
+}
+
+// ---- MDBList: IMDb, Rotten Tomatoes (critics 🍅 + audience 🍿), Metacritic, Letterboxd, TMDB.
+// Two API generations exist (api.mdblist.com and the older mdblist.com/api); try the new one first.
+async function mdbKey(env) { return (await env.DB.prepare("SELECT v FROM meta WHERE k = 'mdb_key'").first())?.v || ''; }
+async function mdbGet(url) {
+  try {
+    const r = await fetch(url, { headers: { accept: 'application/json' } });
+    const j = await r.json().catch(() => null);
+    if (r.status === 401 || r.status === 403 || /invalid api key|api key/i.test(j?.error || '')) return { error: j?.error || 'MDBList refused the key' };
+    if (r.status === 429 || /limit/i.test(j?.error || '')) return { error: j?.error || 'MDBList daily limit reached' };
+    return j && typeof j === 'object' ? j : null;
+  } catch { return null; }
+}
+async function mdbById(key, imdb, type) {
+  const k = encodeURIComponent(key);
+  let j = await mdbGet(`https://api.mdblist.com/imdb/${type === 'series' ? 'show' : 'movie'}/${imdb}?apikey=${k}`);
+  if (j?.error || Array.isArray(j?.ratings)) return j;
+  j = await mdbGet(`https://mdblist.com/api/?apikey=${k}&i=${imdb}`);
+  return j?.error || Array.isArray(j?.ratings) ? j : null;
+}
+async function mdbSearch(key, title, year, type) {
+  const k = encodeURIComponent(key), q = encodeURIComponent(title), m = type === 'series' ? 'show' : 'movie';
+  let j = await mdbGet(`https://api.mdblist.com/search/${m}?query=${q}${year ? `&year=${year}` : ''}&apikey=${k}`);
+  if (j?.error) return j;
+  const pick = (list) => (Array.isArray(list) ? list : []).map((x) => x.ids?.imdbid || x.imdbid || x.imdb_id).find((v) => /^tt\d+$/.test(v || ''));
+  let id = pick(j?.search);
+  if (!id) {
+    j = await mdbGet(`https://mdblist.com/api/?apikey=${k}&s=${q}${year ? `&y=${year}` : ''}&m=${m}`);
+    if (j?.error) return j;
+    id = pick(j?.search);
+  }
+  return id ? { imdbId: id } : null;
+}
+function mdbOut(j) {
+  const r = {};
+  for (const x of j.ratings || []) if (x?.source) r[String(x.source).toLowerCase()] = x;
+  const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
+  const pct = (x) => { const n = num(x?.value ?? x?.score); return n == null ? null : Math.round(n); };
+  return {
+    found: true, title: j.title, year: j.year != null ? String(j.year) : null, imdbId: j.ids?.imdb || j.ids?.imdbid || j.imdbid || null,
+    imdb: num(r.imdb?.value), votes: num(r.imdb?.votes), rt: pct(r.tomatoes), rta: pct(r.popcorn), mc: pct(r.metacritic),
+    lb: num(r.letterboxd?.value), tmdb: pct(r.tmdb), via: 'mdblist',
+  };
+}
+async function mdbLookup(env, key, q, imdbHint) {
+  const type = q.type === 'series' ? 'series' : 'movie';
+  const { title, year: y2 } = cleanTitle(q.t);
+  const year = /^(19|20)\d\d$/.test(q.y || '') ? q.y : y2;
+  let imdb = /^tt\d{5,10}$/.test(q.imdb || '') ? q.imdb : imdbHint;
+  if (!imdb) {
+    const sk = `m1s:${type}:${title.toLowerCase()}:${year || ''}`;
+    imdb = await env.FILES.get(sk);
+    if (!imdb) {
+      if (!title) return { found: false };
+      let s = await mdbSearch(key, title, year, type);
+      if (!s?.imdbId && !s?.error && year) s = await mdbSearch(key, title, null, type);
+      if (s?.error) return { found: false, error: s.error };
+      imdb = s?.imdbId || 'none';
+      await env.FILES.put(sk, imdb, { expirationTtl: (s?.imdbId ? 30 : 7) * 86400 });
+    }
+    if (imdb === 'none') return { found: false, query: title };
+  }
+  const ck = `m1:${type}:${imdb}`;
+  const hit = await env.FILES.get(ck, { type: 'json' });
+  if (hit) return hit;
+  const j = await mdbById(key, imdb, type);
+  if (j?.error) return { found: false, error: j.error };
+  const out = j ? { ...mdbOut(j), imdbId: imdb } : { found: false, imdbId: imdb };
+  await env.FILES.put(ck, JSON.stringify(out), { expirationTtl: (out.found ? 30 : 7) * 86400 });
+  return out;
+}
+
+/// OMDb finds the title (its search is good with messy names); MDBList adds Rotten Tomatoes & co.
+async function lookupRatings(env, q) {
+  const [ok, mk] = await Promise.all([omdbKey(env), mdbKey(env)]);
+  if (!ok && !mk) return { configured: false };
+  const o = ok ? await omdbLookup(env, q, ok) : null;
+  if (!mk) return o;
+  const m = await mdbLookup(env, mk, q, o?.found ? o.imdbId : null);
+  if (!m.found) return o?.found ? { ...o, mdbError: m.error || null } : { configured: true, ...m, error: m.error || o?.error };
+  const pick = (a, b) => (a != null ? a : b);
+  const base = o?.found ? o : {};
+  return { configured: true, ...base, ...m, imdb: pick(m.imdb, base.imdb), mc: pick(m.mc, base.mc), rt: pick(m.rt, base.rt),
+    title: base.title || m.title, year: base.year || m.year, via: o?.found ? 'omdb+mdblist' : 'mdblist' };
 }
 
 // ------------------------------------------------------------------ device API

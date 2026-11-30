@@ -7,8 +7,11 @@ struct ExtRatings: Codable, Hashable {
     var imdb: Double?
     var rt: Int?
     var mc: Int?
+    var rta: Int?        // Rotten Tomatoes audience (🍿)
+    var lb: Double?      // Letterboxd, out of 5
     var at: Double
-    var isEmpty: Bool { imdb == nil && rt == nil && mc == nil }
+    var v: Int?          // 2 = includes MDBList fields; older entries are looked up again
+    var isEmpty: Bool { imdb == nil && rt == nil && mc == nil && rta == nil && lb == nil }
 }
 
 @MainActor
@@ -31,7 +34,8 @@ final class RatingsStore: ObservableObject {
     func get(_ id: String) -> ExtRatings? { cache[id] }
 
     func load(id: String, title: String, year: String?, type: String) async {
-        if let c = cache[id], c.found || Date().timeIntervalSince1970 - c.at < 7 * 86400 { return }
+        // the website keeps answers for a month, so asking it again after 3 days costs nothing
+        if let c = cache[id], c.v == 2, Date().timeIntervalSince1970 - c.at < 3 * 86400 { return }
         if !configured && Date().timeIntervalSince(checked) < 3600 { return }
         guard !inFlight.contains(id) else { return }
         inFlight.insert(id); defer { inFlight.remove(id) }
@@ -41,7 +45,7 @@ final class RatingsStore: ObservableObject {
         guard configured, j["error"] == nil else { return }
         func num(_ k: String) -> Double? { (j[k] as? NSNumber)?.doubleValue }
         cache[id] = ExtRatings(found: (j["found"] as? Bool) ?? false, imdb: num("imdb"), rt: num("rt").map { Int($0) }, mc: num("mc").map { Int($0) },
-                               at: Date().timeIntervalSince1970)
+                               rta: num("rta").map { Int($0) }, lb: num("lb"), at: Date().timeIntervalSince1970, v: 2)
         save()
     }
 
@@ -70,12 +74,26 @@ struct ExternalRatingsRow: View {
                     Text(v >= 60 ? "Fresh" : "Rotten").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text2)
                 }
             }
+            if let v = r.rta {
+                HStack(spacing: 8) {
+                    Text("🍿").font(.system(size: 26))
+                    Text("\(v)%").font(.system(size: 26, weight: .bold)).monospacedDigit()
+                    Text("Audience").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text2)
+                }
+            }
             if let v = r.mc {
                 HStack(spacing: 10) {
                     Text("\(v)").font(.system(size: 22, weight: .black)).monospacedDigit().foregroundStyle(.white)
                         .frame(minWidth: 40).padding(.vertical, 3)
                         .background(RoundedRectangle(cornerRadius: 5).fill(v >= 61 ? hex(0x00B04F) : v >= 40 ? hex(0xE6A100) : hex(0xE0303A)))
                     Text("Metacritic").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text2)
+                }
+            }
+            if let v = r.lb {
+                HStack(spacing: 8) {
+                    Text("Letterboxd").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text2)
+                    Text(String(format: "%.1f", v)).font(.system(size: 26, weight: .bold)).monospacedDigit()
+                    Text("/ 5").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text2)
                 }
             }
         }

@@ -376,25 +376,34 @@ async function libraryView() {
 }
 
 // ------------------------------------------------------------------ settings
-const ratingLine = (r) => [r.imdb != null && `IMDb ★ ${r.imdb.toFixed(1)}`, r.rt != null && `🍅 ${r.rt}%`, r.mc != null && `Metacritic ${r.mc}`].filter(Boolean).join(' · ') || 'no scores listed';
+const ratingLine = (r) => [r.imdb != null && `IMDb ★ ${Number(r.imdb).toFixed(1)}`, r.rt != null && `🍅 ${r.rt}%`, r.rta != null && `🍿 ${r.rta}%`,
+  r.mc != null && `Metacritic ${r.mc}`, r.lb != null && `Letterboxd ${Number(r.lb).toFixed(1)}`, r.tmdb != null && `TMDB ${r.tmdb}%`].filter(Boolean).join(' · ') || 'no scores listed';
+const KEYS = [
+  { id: 'mdblist', name: 'MDBList', gives: '<b>Rotten Tomatoes</b> (critics 🍅 and audience 🍿), IMDb, Metacritic, Letterboxd and TMDB, for movies <i>and</i> series',
+    how: 'Free account at <a href="https://mdblist.com" target="_blank" rel="noopener">mdblist.com</a>, then <b>Preferences → API key</b>.' },
+  { id: 'omdb', name: 'OMDb', gives: 'IMDb and Metacritic, and it\'s good at finding titles from messy provider names (it no longer gives Rotten Tomatoes)',
+    how: 'Free key at <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">omdbapi.com</a> (choose <b>FREE</b>, then click the activation link they email you).' },
+];
 async function settingsView() {
   const S = await api('/api/settings');
-  const o = S.omdb;
+  const any = KEYS.some((k) => S[k.id]?.set);
   $app.innerHTML = `<div class="head"><div><h1>Settings</h1><p class="muted">Options shared by all your TVs.</p></div></div>
-    <div class="card sec">
-      <h2>Movie &amp; series ratings</h2>
-      <p class="muted" style="margin:6px 0 14px">Shows <b>IMDb</b>, <b>Rotten Tomatoes</b> and <b>Metacritic</b> scores on movie and series pages, using a free key from
-        <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">omdbapi.com</a> (choose <b>FREE</b>, then click the activation link they email you).
-        Scores are remembered for a month and shared by all your TVs, so the free 1,000 lookups a day go a long way.</p>
+    <div class="card sec"><h2>Movie &amp; series ratings</h2>
+      <p class="muted" style="margin:6px 0 0">Scores show on movie and series pages on the TV. Each title is looked up once, then remembered for a month and shared by all your TVs,
+      so the free daily allowances go a long way. Use both keys for the best results.</p></div>
+    ${KEYS.map((k) => { const o = S[k.id] || {}; return `<div class="card sec">
+      <h2>${k.name}</h2>
+      <p class="muted" style="margin:6px 0 4px">Gives ${k.gives}.</p>
+      <p class="muted small" style="margin:0 0 14px">${k.how}</p>
       <div class="pl-stats" style="margin-bottom:14px">${o.set ? `<span class="pill tv">Key saved · ends in ${esc(o.hint)}</span>${o.at ? `<span class="pill">Added ${esc(ago(o.at))}</span>` : ''}` : '<span class="pill bad">No key yet</span>'}</div>
-      <form id="kf" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <input class="in" name="key" placeholder="${o.set ? 'Paste a new key to replace it' : 'Paste your OMDb key'}" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" required>
+      <form data-key="${k.id}" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input class="in" name="key" placeholder="${o.set ? 'Paste a new key to replace it' : `Paste your ${k.name} key`}" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" required>
         <button class="btn primary">${o.set ? 'Replace key' : 'Save key'}</button>
-        ${o.set ? '<button class="btn ghost" type="button" id="kdel">Remove</button>' : ''}
+        ${o.set ? `<button class="btn ghost" type="button" data-del="${k.id}">Remove</button>` : ''}
       </form>
-      <div class="err" id="ke"></div>
-    </div>
-    ${o.set ? `<div class="card sec">
+      <div class="err" data-err="${k.id}"></div>
+    </div>`; }).join('')}
+    ${any ? `<div class="card sec">
       <h2>Try it</h2>
       <p class="muted" style="margin:6px 0 14px">Type a title the way your provider names it, e.g. <i>EN - The Matrix (1999)</i>.</p>
       <form id="tf" style="display:flex;gap:10px;flex-wrap:wrap">
@@ -404,24 +413,29 @@ async function settingsView() {
       </form>
       <div id="tr" style="margin-top:12px"></div>
     </div>` : ''}`;
-  const kf = document.getElementById('kf');
-  kf.onsubmit = async (ev) => {
+  for (const f of document.querySelectorAll('form[data-key]')) f.onsubmit = async (ev) => {
     ev.preventDefault();
-    const b = kf.querySelector('button.primary'); b.disabled = true; b.textContent = 'Checking…';
+    const id = f.dataset.key, b = f.querySelector('button.primary'), label = b.textContent;
+    b.disabled = true; b.textContent = 'Checking…';
     try {
-      const r = await api('/api/settings/omdb', { method: 'PUT', body: { key: kf.key.value.trim() } });
-      toast(`Key works: ${r.sample.title} — ${ratingLine(r.sample)}`); settingsView();
-    } catch (e) { document.getElementById('ke').textContent = e.message; b.disabled = false; b.textContent = o.set ? 'Replace key' : 'Save key'; }
+      const r = await api('/api/settings/' + id, { method: 'PUT', body: { key: f.key.value.trim() } });
+      toast(`Key works: ${r.sample.title || 'test title'} — ${ratingLine(r.sample)}`); settingsView();
+    } catch (e) { document.querySelector(`[data-err="${id}"]`).textContent = e.message; b.disabled = false; b.textContent = label; }
   };
-  const del = document.getElementById('kdel');
-  if (del) del.onclick = async () => { if (!confirm('Remove the OMDb key? TVs will stop showing IMDb and Rotten Tomatoes scores.')) return; await api('/api/settings/omdb', { method: 'DELETE' }); toast('Removed'); settingsView(); };
+  for (const d of document.querySelectorAll('[data-del]')) d.onclick = async () => {
+    const k = KEYS.find((x) => x.id === d.dataset.del);
+    if (!confirm(`Remove the ${k.name} key?`)) return;
+    await api('/api/settings/' + k.id, { method: 'DELETE' }); toast('Removed'); settingsView();
+  };
   const tf = document.getElementById('tf');
   if (tf) tf.onsubmit = async (ev) => {
     ev.preventDefault();
     const out = document.getElementById('tr'); out.innerHTML = '<span class="muted">Looking up…</span>';
     try {
       const r = await api(`/api/ratings?type=${tf.type.value}&t=${encodeURIComponent(tf.t.value)}`);
-      out.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : r.found ? `<b>${esc(r.title)}</b> <span class="muted">(${esc(r.year)})</span><br>${esc(ratingLine(r))}` : `<span class="muted">Not found on OMDb${r.query ? ` (searched “${esc(r.query)}”)` : ''}</span>`;
+      const note = [r.error && `Note: ${r.error}`, r.mdbError && `MDBList: ${r.mdbError}`].filter(Boolean).map((x) => `<div class="err">${esc(x)}</div>`).join('');
+      out.innerHTML = r.found ? `<b>${esc(r.title)}</b> <span class="muted">(${esc(r.year)})${r.via ? ` · from ${esc(r.via)}` : ''}</span><br>${esc(ratingLine(r))}${note}`
+        : `<span class="muted">Not found${r.query ? ` (searched “${esc(r.query)}”)` : ''}</span>${note}`;
     } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
 }
