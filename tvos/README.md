@@ -16,3 +16,4 @@ One time, so updates keep your signing: create `tvos/Team.xcconfig` with `DEVELO
 as the run destination (pair it once in Xcode → Window → Devices and Simulators) and press Run.
 
 Every push to `tvos/` is built on GitHub (macOS) and run in the Apple TV simulator; results go to the `ci-tvos` branch.
+
