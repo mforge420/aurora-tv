@@ -11,7 +11,8 @@ Coming next: TV guide grid, movies & series, `.ts` streams (VLC player), sports 
 brew install xcodegen
 cd tvos && xcodegen generate && open LumoraTV.xcodeproj
 ```
-In Xcode: select the LumoraTV target → Signing & Capabilities → Team (your Apple ID), pick your Apple TV
+One time, so updates keep your signing: create `tvos/Team.xcconfig` with `DEVELOPMENT_TEAM = <your team id>`
+(and `PRODUCT_BUNDLE_IDENTIFIER = …` if you use your own). Or pick the Team in Xcode: select the LumoraTV target → Signing & Capabilities → Team (your Apple ID), pick your Apple TV
 as the run destination (pair it once in Xcode → Window → Devices and Simulators) and press Run.
 
 Every push to `tvos/` is built on GitHub (macOS) and run in the Apple TV simulator; results go to the `ci-tvos` branch.
