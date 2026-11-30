@@ -85,7 +85,7 @@ final class PlayerController: ObservableObject {
         endObs = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.onEnded?() }
         }
-        fps.attach(to: item)
+        if kind == .live { fps.attach(to: item) } else { fps.detach() }   // the frame-rate reader is only polled in the live fullscreen
         player.replaceCurrentItem(with: item)
         if at > 0 { player.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         player.play()
@@ -273,6 +273,8 @@ final class FPSMeter: NSObject {
         output = o
         last = nil; deltas = []; value = nil
     }
+
+    func detach() { output = nil; last = nil; deltas = []; value = nil }
 
     func start() {
         guard link == nil else { return }
