@@ -27,7 +27,7 @@ struct SettingsView: View {
                 }
                 section("Recently watched") {
                     HStack(spacing: 20) {
-                        Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channels in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)
+                        Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channel\(lib.recents.count == 1 ? "" : "s") in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)
                         Button("Clear") { lib.clearRecents() }.buttonStyle(PillStyle()).disabled(lib.recents.isEmpty)
                     }
                 }
