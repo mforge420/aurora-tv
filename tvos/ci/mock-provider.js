@@ -7,6 +7,11 @@ const streams = []; let n = 0;
 for (const [i, g] of Object.keys(groups).entries()) for (const name of groups[g]) { n++; streams.push({ num: n, name, stream_id: 100 + n, stream_icon: n % 3 ? `${B}/media/logo${n % 4}.png` : '', epg_channel_id: name.toLowerCase().replace(/\W+/g, '') + '.uk', category_id: String(i + 1) }); }
 const titles = ['Morning Briefing', 'The Big Match', 'Nature’s Wonders', 'Late Night Show', 'Cooking with Fire', 'Space Frontier'];
 const b64 = (s) => Buffer.from(s).toString('base64');
+const SPORTS_SCHED = {
+  'Sport One': [['Premier League: Arsenal v Chelsea', 120], ['Premier League Highlights', 60], ['La Liga: Barcelona v Sevilla', 120], ['Champions League: Real Madrid v Bayern Munich', 120]],
+  'Sport Two': [['The Ashes: England v Australia - 1st Test, Day 2', 240], ['Cricket Highlights', 60], ['IPL: Mumbai Indians v Chennai Super Kings', 210]],
+  'Arena Live': [['F1 Show', 90], ['Formula 1: Las Vegas Grand Prix - Race', 150], ['Serie A: Inter v Juventus', 120]],
+};
 const VODCATS = ['Action', 'Drama', 'Comedy'], SERCATS = ['Drama Series', 'Kids Series'];
 const MOVIES = ['The Long Night', 'Ocean Run', 'City of Echoes', 'Paper Planes', 'Northern Lights', 'The Quiet Hour', 'Last Signal', 'Silver Lake', 'Runaway Train', 'Glass Garden', 'Midnight Market', 'Blue Horizon'];
 const SERIES = ['Harbour Street', 'The Inventors', 'Little Explorers', 'Crown & Country', 'Night Shift'];
@@ -28,6 +33,12 @@ function xmltv() {
   const start = Math.floor(Date.now() / 1800e3) * 1800e3 - 8 * 3600e3;
   streams.forEach((c, i) => {
     if (c.num % 7 === 0) return;
+    const sched = SPORTS_SCHED[c.name];
+    if (sched) {   // sports channels: one fixture on now, the rest later
+      let t = Math.floor(Date.now() / 1800e3) * 1800e3 - 1800e3;
+      for (const [title, mins] of sched) { x += `<programme start="${fmt(t)}" stop="${fmt(t + mins * 60e3)}" channel="${ids[i]}"><title>${esc(title)}</title><desc>Live coverage.</desc></programme>\n`; t += mins * 60e3; }
+      return;
+    }
     let t = start + (c.num % 3) * 15 * 60e3, k = c.num;
     while (t < Date.now() + 30 * 3600e3) {
       const dur = [30, 60, 90, 45, 120][k % 5] * 60e3, title = titles[k % titles.length] + (k % 4 ? '' : ' & Friends');

@@ -37,9 +37,10 @@ struct RootView: View {
                 TabView(selection: $tab) {
                     LiveView().tag(0).tabItem { Text("Live TV") }
                     GuideView().tag(1).tabItem { Text("TV Guide") }
-                    VODBrowser(kind: .movies).tag(2).tabItem { Text("Movies") }
-                    VODBrowser(kind: .series).tag(3).tabItem { Text("Series") }
-                    SettingsView().tag(4).tabItem { Text("Settings") }
+                    SportsView().tag(2).tabItem { Text("Sports") }
+                    VODBrowser(kind: .movies).tag(3).tabItem { Text("Movies") }
+                    VODBrowser(kind: .series).tag(4).tabItem { Text("Series") }
+                    SettingsView().tag(5).tabItem { Text("Settings") }
                 }
             }
             VStack {
@@ -55,9 +56,10 @@ struct RootView: View {
             portal.start()
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
-            case "movies", "moviedetail", "movieplay": tab = 2
-            case "series", "seriesdetail", "episodeplay": tab = 3
-            case "settings": tab = 4
+            case "sports": tab = 2
+            case "movies", "moviedetail", "movieplay": tab = 3
+            case "series", "seriesdetail", "episodeplay": tab = 4
+            case "settings": tab = 5
             default: break
             }
         }

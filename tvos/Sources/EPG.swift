@@ -192,6 +192,8 @@ final class EPGStore: ObservableObject {
     private var loading: Set<String> = []
 
     var matchedChannels: Int { current?.data.map.count ?? 0 }
+    /// Guide data of the active playlist (value copy; cheap) for background scans
+    var data: EPGData? { current?.data }
 
     static func guideURL(_ s: Source, _ c: Catalog) -> String? {
         if !s.epgUrl.isEmpty { return s.epgUrl }
