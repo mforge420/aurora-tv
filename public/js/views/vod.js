@@ -5,6 +5,7 @@ import { lib } from '../library.js';
 import { player } from '../player.js';
 import { icon, modal, toast, spinner, choose } from '../ui.js';
 import { nav } from '../nav.js';
+import { ratings, realRating, ratingsRow } from '../ratings.js';
 
 const CONT = '▶ Continue watching', RECENT = '✦ Recently added', FAVS = '★ Favorites', ALL = 'All';
 const PAGE = 90;
@@ -57,7 +58,7 @@ export default function vodView(root, { name, arg }) {
     if (sort !== 'default' && g !== CONT) {
       list = [...list];
       if (sort === 'az') list.sort((a, b) => a.name.localeCompare(b.name));
-      if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      if (sort === 'rating') list.sort((a, b) => ratings.score(b) - ratings.score(a));
       if (sort === 'year') list.sort((a, b) => String(b.year || '').localeCompare(String(a.year || '')));
     }
     sortBtn.innerHTML = icon('list') + `<span>${{ default: 'Default order', az: 'A–Z', rating: 'Top rated', year: 'Newest' }[sort]}</span>`;
@@ -80,7 +81,7 @@ export default function vodView(root, { name, arg }) {
       h('div.art', { style: { background: nameGradient(m.name) } },
         h('span.ph', initials(m.name)),
         img && h('img', { src: imgUrl(img, 342), loading: 'lazy', decoding: 'async', alt: '', referrerpolicy: 'no-referrer', onerror: (e) => e.target.remove(), onload: (e) => e.target.classList.add('ok') }),
-        m.rating ? h('span.rating', { html: icon('star') + (+m.rating).toFixed(1) }) : null,
+        badge(m),
         lib.isFav(m.id) ? h('span.fav', { html: icon('star') }) : null,
         !isSeries && lib.isWatched(m.id) ? h('span.watched-badge', { html: icon('check') }) : null,
         isSeries && lib.seriesProg[m.id] ? h('span.ep-badge', lib.seriesProg[m.id].label) : null,
@@ -92,6 +93,12 @@ export default function vodView(root, { name, arg }) {
       return false;
     };
     return el;
+  }
+  function badge(m) {
+    const x = ratings.get(m.id);
+    if (x?.rt != null) return h('span.rating', `${x.rt >= 60 ? '🍅' : '🟢'} ${Math.round(x.rt)}%`);
+    const sc = ratings.score(m);
+    return sc ? h('span.rating', { html: icon('star') + sc.toFixed(1) }) : null;
   }
   const hasLeft = (el) => { const p = el.previousElementSibling; return p && p.getBoundingClientRect().top === el.getBoundingClientRect().top; };
 
@@ -139,13 +146,14 @@ async function openMovie(m) {
   const watchedBtn = h('button.btn.ghost', { onclick: () => { lib.markWatched(m.id, !lib.isWatched(m.id)); watchedBtn.querySelector('span').textContent = wLabel(); watchedBtn.classList.toggle('on', lib.isWatched(m.id)); }, html: icon('check') + `<span>${wLabel()}</span>` });
   watchedBtn.classList.toggle('on', lib.isWatched(m.id));
   favBtn.classList.toggle('on', fav());
-  const meta = [info.releasedate?.slice(0, 4) || m.year, info.duration || (info.duration_secs ? fmtDuration(info.duration_secs) : ''), info.genre, m.rating ? '★ ' + (+m.rating).toFixed(1) : ''].filter(Boolean);
+  const meta = [info.releasedate?.slice(0, 4) || m.year, info.duration || (info.duration_secs ? fmtDuration(info.duration_secs) : ''), info.genre, realRating(m.rating) ? '★ ' + (realRating(m.rating) * 2).toFixed(1) : ''].filter(Boolean);
   body.replaceChildren(
     h('div.detail-main',
       h('div.detail-poster', { style: { background: nameGradient(m.name) } }, h('span.ph', initials(m.name)), (info.movie_image || m.logo) && h('img', { src: imgUrl(info.movie_image || m.logo, 342), alt: '', referrerpolicy: 'no-referrer', onerror: (e) => e.target.remove() })),
       h('div.detail-text',
         h('h1', info.name || m.name),
         h('div.meta-row', meta.map((x) => h('span', x))),
+        ratingsRow(h, m, 'movie'),
         h('p.plot', info.plot || info.description || 'No description available.'),
         info.cast && h('p.muted.small', h('b', 'Cast '), info.cast),
         info.director && h('p.muted.small', h('b', 'Director '), info.director),
@@ -349,7 +357,8 @@ async function openSeries(s, { focusEp } = {}) {
       h('div.detail-poster', { style: { background: nameGradient(s.name) } }, h('span.ph', initials(s.name)), (info.cover || s.cover) && h('img', { src: imgUrl(info.cover || s.cover, 342), alt: '', referrerpolicy: 'no-referrer', onerror: (e) => e.target.remove() })),
       h('div.detail-text',
         h('h1', info.name || s.name),
-        h('div.meta-row', [info.releaseDate?.slice(0, 4) || s.year, info.genre || s.genre, `${sNums.length} season${sNums.length === 1 ? '' : 's'}`, s.rating ? '★ ' + (+s.rating).toFixed(1) : ''].filter(Boolean).map((x) => h('span', x)), h('span.watched-count', { hidden: !watchedCount }, `${watchedCount}/${flat.length} watched`)),
+        h('div.meta-row', [info.releaseDate?.slice(0, 4) || s.year, info.genre || s.genre, `${sNums.length} season${sNums.length === 1 ? '' : 's'}`, realRating(s.rating) ? '★ ' + (realRating(s.rating) * 2).toFixed(1) : ''].filter(Boolean).map((x) => h('span', x)), h('span.watched-count', { hidden: !watchedCount }, `${watchedCount}/${flat.length} watched`)),
+        ratingsRow(h, s, 'series'),
         h('p.plot', info.plot || s.plot || ''),
         info.cast && h('p.muted.small', h('b', 'Cast '), info.cast),
         h('div.row.gap.wrap.actions',

@@ -1,3 +1,4 @@
-Recent channels: hold OK on a channel to remove it, or clear the whole list
-Works in the player's Recent channels row and in Live TV → Recently watched
-Settings → Playback → Clear recently watched
+Movie and series pages show IMDb, Rotten Tomatoes (critics and audience), Metacritic and Letterboxd scores
+Scores come from your Lumora website (Settings → ratings keys); the TV must be linked to the website
+Posters show the Rotten Tomatoes score once a title has been opened
+Placeholder ratings (a 10 / 5-star score providers use for "no rating") are no longer shown

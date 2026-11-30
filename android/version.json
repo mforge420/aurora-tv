@@ -1,10 +1,11 @@
 {
-    "versionCode": 39,
-    "versionName": "1.0.38",
+    "versionCode": 40,
+    "versionName": "1.0.39",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "Recent channels: hold OK on a channel to remove it, or clear the whole list",
-        "Works in the player's Recent channels row and in Live TV \u2192 Recently watched",
-        "Settings \u2192 Playback \u2192 Clear recently watched"
+        "Movie and series pages show IMDb, Rotten Tomatoes (critics and audience), Metacritic and Letterboxd scores",
+        "Scores come from your Lumora website (Settings \u2192 ratings keys); the TV must be linked to the website",
+        "Posters show the Rotten Tomatoes score once a title has been opened",
+        "Placeholder ratings (a 10 / 5-star score providers use for \"no rating\") are no longer shown"
     ]
 }
