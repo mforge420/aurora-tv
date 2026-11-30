@@ -8,6 +8,8 @@ enum VODTarget: Hashable {
     var id: String { switch self { case .movie(let m): return m.id; case .series(let s): return s.id } }
     var title: String { switch self { case .movie(let m): return m.name; case .series(let s): return s.name } }
     var poster: String? { switch self { case .movie(let m): return m.poster; case .series(let s): return s.poster } }
+    var rating: Double? { switch self { case .movie(let m): return m.rating; case .series(let s): return s.rating } }
+    var added: Double? { switch self { case .movie(let m): return m.added; case .series(let s): return s.added } }
 }
 
 /// Movies or Series tab: categories | poster grid
@@ -18,6 +20,8 @@ struct VODBrowser: View {
     @State private var group = VODLibrary.allGroup
     @State private var items: [VODTarget] = []
     @State private var path = NavigationPath()
+    @State private var sort = UserDefaults.standard.string(forKey: "vod.sort") ?? "default"   // default | rating | newest | az
+    private static let sorts: [(String, String)] = [("default", "Default"), ("rating", "Top rated"), ("newest", "Newest"), ("az", "A–Z")]
     @FocusState private var focus: String?
 
     var body: some View {
@@ -51,7 +55,21 @@ struct VODBrowser: View {
     private func reload() {
         let gs = vod.groups(kind)
         if !gs.contains(where: { $0.name == group }) { group = gs.first(where: { $0.name == VODLibrary.allGroup })?.name ?? VODLibrary.allGroup }
-        items = kind == .movies ? vod.movies(in: group).map { .movie($0) } : vod.series(in: group).map { .series($0) }
+        var list: [VODTarget] = kind == .movies ? vod.movies(in: group).map { .movie($0) } : vod.series(in: group).map { .series($0) }
+        switch sort {
+        case "rating": list.sort { ($0.rating ?? -1) > ($1.rating ?? -1) }
+        case "newest": list.sort { ($0.added ?? 0) > ($1.added ?? 0) }
+        case "az": list.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        default: break
+        }
+        items = list
+    }
+
+    private func cycleSort() {
+        let i = Self.sorts.firstIndex { $0.0 == sort } ?? 0
+        sort = Self.sorts[(i + 1) % Self.sorts.count].0
+        UserDefaults.standard.set(sort, forKey: "vod.sort")
+        reload()
     }
 
     private var categories: some View {
@@ -62,7 +80,7 @@ struct VODBrowser: View {
                     ForEach(vod.groups(kind)) { g in
                         Button { focus = items.first.map { "i:" + $0.id } } label: {
                             HStack {
-                                Text(displayGroup(g.name).replacingOccurrences(of: "▶ ", with: "").replacingOccurrences(of: "✦ ", with: ""))
+                                Text(displayGroup(g.name).replacingOccurrences(of: "▶ ", with: "").replacingOccurrences(of: "✦ ", with: "").replacingOccurrences(of: "☆ ", with: ""))
                                     .font(.system(size: 26, weight: .semibold)).lineLimit(1)
                                 Spacer(minLength: 10)
                                 Text("\(g.count)").font(.system(size: 22, weight: .medium)).opacity(0.7)
@@ -80,11 +98,15 @@ struct VODBrowser: View {
     private var grid: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(displayGroup(group).replacingOccurrences(of: "▶ ", with: "").replacingOccurrences(of: "✦ ", with: ""))
+                Text(displayGroup(group).replacingOccurrences(of: "▶ ", with: "").replacingOccurrences(of: "✦ ", with: "").replacingOccurrences(of: "☆ ", with: ""))
                     .font(.system(size: 34, weight: .heavy)).lineLimit(1)
                 Spacer()
                 if vod.loading { HStack(spacing: 10) { ProgressView(); Text(vod.status ?? "Loading…") }.font(.system(size: 22)) }
                 else { Text("\(items.count) \(kind == .movies ? "movies" : "series")").font(.system(size: 22)).foregroundStyle(Theme.text2) }
+                Button { cycleSort() } label: {
+                    Label("Sort: " + (Self.sorts.first { $0.0 == sort }?.1 ?? "Default"), systemImage: "arrow.up.arrow.down").font(.system(size: 20, weight: .semibold))
+                }
+                .buttonStyle(PillStyle())
             }
             if let e = vod.errorText, items.isEmpty, !vod.loading {
                 Text(e + "\nOpen this tab again to retry.").font(.system(size: 26)).foregroundStyle(.orange).padding(.top, 20)
@@ -98,7 +120,7 @@ struct VODBrowser: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(232), spacing: 44), count: 5), alignment: .leading, spacing: 46) {
                     ForEach(items, id: \.id) { t in
                         VStack(alignment: .leading, spacing: 12) {
-                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id)) }
+                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id), rating: t.rating) }
                                 .buttonStyle(.card)
                                 .focused($focus, equals: "i:" + t.id)
                             Text(t.title).font(.system(size: 21, weight: .semibold)).lineLimit(2).frame(width: 232, alignment: .leading)
@@ -116,6 +138,7 @@ struct PosterImage: View {
     let title: String
     var progress: Double? = nil
     var watched = false
+    var rating: Double? = nil
     var width: CGFloat = 232
     var height: CGFloat = 348
 
@@ -135,6 +158,18 @@ struct PosterImage: View {
         .clipped()
         .overlay(alignment: .topTrailing) {
             if watched { Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(.white, Theme.accent).padding(10) }
+        }
+        .overlay(alignment: .topLeading) {
+            if let r = rating, r > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "star.fill").foregroundStyle(hex(0xFBBF24))
+                    Text(String(format: "%.1f", r)).monospacedDigit()
+                }
+                .font(.system(size: 19, weight: .heavy))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.7)))
+                .padding(10)
+            }
         }
     }
 

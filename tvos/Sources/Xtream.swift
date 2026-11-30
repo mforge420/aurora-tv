@@ -94,7 +94,7 @@ extension XtreamClient {
             let ext = nonEmpty(jstr(v["container_extension"])) ?? "mp4"
             return Movie(id: "\(sourceId):m\(sid)", streamId: sid, name: jstr(v["name"]).trimmingCharacters(in: .whitespaces),
                          group: mc[jstr(v["category_id"])] ?? "Other", poster: nonEmpty(jstr(v["stream_icon"])),
-                         rating: Double(jstr(v["rating"])), added: Double(jstr(v["added"])), year: nonEmpty(jstr(v["year"])),
+                         rating: Self.rating(v), added: Double(jstr(v["added"])), year: nonEmpty(jstr(v["year"])),
                          url: "\(base)/movie/\(u)/\(p)/\(sid).\(ext)", sourceId: sourceId)
         }
         return (movies, mo)
@@ -107,10 +107,17 @@ extension XtreamClient {
             let sid = Int(jstr(v["series_id"])) ?? i
             return Series(id: "\(sourceId):s\(sid)", seriesId: sid, name: jstr(v["name"]).trimmingCharacters(in: .whitespaces),
                           group: sc[jstr(v["category_id"])] ?? "Other", poster: nonEmpty(jstr(v["cover"])),
-                          rating: Double(jstr(v["rating"])), added: Double(jstr(v["last_modified"])),
+                          rating: Self.rating(v), added: Double(jstr(v["last_modified"])),
                           year: nonEmpty(String(jstr(v["releaseDate"]).prefix(4))), plot: nonEmpty(jstr(v["plot"])), sourceId: sourceId)
         }
         return (series, so)
+    }
+
+    /// 0–10 rating (from "rating", else "rating_5based" × 2); nil when missing or zero
+    static func rating(_ v: [String: Any]) -> Double? {
+        if let r = Double(jstr(v["rating"])), r > 0 { return min(10, r) }
+        if let r = Double(jstr(v["rating_5based"])), r > 0 { return min(10, r * 2) }
+        return nil
     }
 
     private static func dict(_ v: Any?) -> [String: Any] {

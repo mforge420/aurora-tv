@@ -40,7 +40,8 @@ struct RootView: View {
                     SportsView().tag(2).tabItem { Text("Sports") }
                     VODBrowser(kind: .movies).tag(3).tabItem { Text("Movies") }
                     VODBrowser(kind: .series).tag(4).tabItem { Text("Series") }
-                    SettingsView().tag(5).tabItem { Text("Settings") }
+                    SearchView().tag(5).tabItem { Image(systemName: "magnifyingglass") }
+                    SettingsView().tag(6).tabItem { Text("Settings") }
                 }
             }
             VStack {
@@ -59,7 +60,8 @@ struct RootView: View {
             case "sports": tab = 2
             case "movies", "moviedetail", "movieplay": tab = 3
             case "series", "seriesdetail", "episodeplay": tab = 4
-            case "settings": tab = 5
+            case "search": tab = 5
+            case "settings": tab = 6
             default: break
             }
         }
