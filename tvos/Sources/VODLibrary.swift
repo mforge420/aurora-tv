@@ -1,0 +1,193 @@
+import Foundation
+import SwiftUI
+
+enum VODKind { case movies, series }
+
+/// Movies & series of the active playlist: loaded only when those screens open, cached, refreshed daily.
+/// Also favourites, resume positions and watched marks.
+@MainActor
+final class VODLibrary: ObservableObject {
+    static let shared = VODLibrary()
+    static let continueGroup = "▶ Continue watching"
+    static let recentGroup = "✦ Recently added"
+    static let favGroup = "★ Favorites"
+    static let allGroup = "All"
+
+    @Published private(set) var catalog: VODCatalog?
+    @Published private(set) var loading = false
+    @Published var errorText: String?
+    @Published private(set) var version = 0
+    @Published private(set) var favs: Set<String>
+    @Published private(set) var watched: Set<String>
+    @Published private(set) var resume: [String: [Double]]      // item id → [position, duration, saved at]
+    @Published private(set) var recentSeries: [String]           // series ids, most recent first
+    private var sourceId: String?
+    private var details: [String: VODDetail] = [:]
+    private let d = UserDefaults.standard
+
+    init() {
+        favs = Set(d.stringArray(forKey: "vod.favs") ?? [])
+        watched = Set(d.stringArray(forKey: "vod.watched") ?? [])
+        resume = (d.dictionary(forKey: "vod.resume") as? [String: [Double]]) ?? [:]
+        recentSeries = d.stringArray(forKey: "vod.recentSeries") ?? []
+    }
+
+    // MARK: loading
+    func ensureLoaded() async {
+        guard let s = Library.shared.active else { catalog = nil; version += 1; return }
+        if sourceId == s.id, let c = catalog {
+            if Date().timeIntervalSince1970 - c.updated > 24 * 3600, !loading { await refresh(s) }
+            return
+        }
+        sourceId = s.id
+        catalog = nil
+        details = [:]
+        version += 1
+        if let c = await Self.read(s.id) {
+            catalog = c; version += 1
+            if Date().timeIntervalSince1970 - c.updated > 24 * 3600 { Task { await self.refresh(s) } }
+        } else {
+            await refresh(s)
+        }
+    }
+
+    func refresh(_ s: Source) async {
+        loading = true
+        errorText = nil
+        defer { loading = false }
+        do {
+            let c: VODCatalog
+            switch s.type {
+            case .xtream: c = try await XtreamClient(source: s).loadVOD(sourceId: s.id)
+            case .m3u:
+                let text = try await Net.text(s.url)
+                c = await Task.detached { M3U.parseVOD(text, sourceId: s.id) }.value
+            }
+            await Self.write(s.id, c)
+            if Library.shared.active?.id == s.id { catalog = c; version += 1 }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    // MARK: categories
+    private var source: Source? { Library.shared.active }
+
+    func groups(_ kind: VODKind) -> [GroupInfo] {
+        guard let c = catalog else { return [] }
+        let hidden = Set((kind == .movies ? source?.hiddenMovies : source?.hiddenSeries) ?? [])
+        let websiteOrder = (kind == .movies ? source?.orderMovies : source?.orderSeries) ?? []
+        let groupsOfItems = kind == .movies ? c.movies.map(\.group) : c.series.map(\.group)
+        var counts: [String: Int] = [:]
+        for g in groupsOfItems where !hidden.contains(g) { counts[g, default: 0] += 1 }
+        var order: [String] = []
+        var seen = Set<String>()
+        for g in websiteOrder + (kind == .movies ? c.movieOrder : c.seriesOrder) + groupsOfItems where !seen.contains(g) && counts[g] != nil {
+            seen.insert(g); order.append(g)
+        }
+        let all = counts.values.reduce(0, +)
+        var out: [GroupInfo] = []
+        let cont = continueItems(kind).count
+        if cont > 0 { out.append(GroupInfo(name: Self.continueGroup, count: cont)) }
+        out.append(GroupInfo(name: Self.recentGroup, count: min(all, 200)))
+        out.append(GroupInfo(name: Self.favGroup, count: kind == .movies ? c.movies.filter { favs.contains($0.id) }.count : c.series.filter { favs.contains($0.id) }.count))
+        out.append(GroupInfo(name: Self.allGroup, count: all))
+        return out + order.map { GroupInfo(name: $0, count: counts[$0] ?? 0) }
+    }
+
+    func movies(in group: String) -> [Movie] {
+        guard let c = catalog else { return [] }
+        let hidden = Set(source?.hiddenMovies ?? [])
+        let list = c.movies.filter { !hidden.contains($0.group) }
+        switch group {
+        case Self.continueGroup: return continueItems(.movies).compactMap { id in list.first { $0.id == id } }
+        case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
+        case Self.favGroup: return list.filter { favs.contains($0.id) }
+        case Self.allGroup: return list
+        default: return list.filter { $0.group == group }
+        }
+    }
+
+    func series(in group: String) -> [Series] {
+        guard let c = catalog else { return [] }
+        let hidden = Set(source?.hiddenSeries ?? [])
+        let list = c.series.filter { !hidden.contains($0.group) }
+        switch group {
+        case Self.continueGroup: return recentSeries.compactMap { id in list.first { $0.id == id } }
+        case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
+        case Self.favGroup: return list.filter { favs.contains($0.id) }
+        case Self.allGroup: return list
+        default: return list.filter { $0.group == group }
+        }
+    }
+
+    private func continueItems(_ kind: VODKind) -> [String] {
+        if kind == .series { return recentSeries.filter { id in catalog?.series.contains { $0.id == id } ?? false } }
+        let ids = Set(catalog?.movies.map(\.id) ?? [])
+        return resume.filter { ids.contains($0.key) }.sorted { ($0.value.last ?? 0) > ($1.value.last ?? 0) }.map(\.key)
+    }
+
+    // MARK: details (cached for the session)
+    func detail(_ m: Movie) async -> VODDetail {
+        if let x = details[m.id] { return x }
+        guard let s = Library.shared.sources.first(where: { $0.id == m.sourceId }), s.type == .xtream else { return VODDetail() }
+        let x = await XtreamClient(source: s).movieDetail(m)
+        details[m.id] = x
+        return x
+    }
+    func detail(_ sr: Series) async -> VODDetail {
+        if let x = details[sr.id] { return x }
+        if let eps = sr.episodes { let x = VODDetail(plot: sr.plot, year: sr.year, episodes: eps); details[sr.id] = x; return x }
+        guard let s = Library.shared.sources.first(where: { $0.id == sr.sourceId }), s.type == .xtream else { return VODDetail() }
+        let x = await XtreamClient(source: s).seriesDetail(sr)
+        details[sr.id] = x
+        return x
+    }
+
+    // MARK: favourites, progress, watched
+    func toggleFav(_ id: String) {
+        if favs.contains(id) { favs.remove(id) } else { favs.insert(id) }
+        d.set(Array(favs), forKey: "vod.favs"); version += 1
+    }
+    func progress(_ id: String) -> Double? {
+        guard let r = resume[id], r.count >= 2, r[1] > 0 else { return nil }
+        return r[0] / r[1]
+    }
+    func resumePosition(_ id: String) -> Double { resume[id]?.first ?? 0 }
+
+    func saveProgress(_ id: String, position: Double, duration: Double, seriesId: String?) {
+        guard duration > 0, position.isFinite else { return }
+        if position / duration > 0.93 { setWatched(id, true); return }
+        if position < 30 { return }
+        resume[id] = [position, duration, Date().timeIntervalSince1970]
+        d.set(resume, forKey: "vod.resume")
+        if let s = seriesId { noteSeries(s) }
+    }
+    func noteSeries(_ sid: String) {
+        recentSeries = [sid] + recentSeries.filter { $0 != sid }
+        if recentSeries.count > 40 { recentSeries = Array(recentSeries.prefix(40)) }
+        d.set(recentSeries, forKey: "vod.recentSeries")
+    }
+    func setWatched(_ id: String, _ on: Bool) {
+        if on { watched.insert(id); resume[id] = nil } else { watched.remove(id) }
+        d.set(Array(watched), forKey: "vod.watched")
+        d.set(resume, forKey: "vod.resume")
+        version += 1
+    }
+
+    // MARK: cache files
+    nonisolated static func url(_ id: String) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("vod-\(id).json")
+    }
+    nonisolated static func read(_ id: String) async -> VODCatalog? {
+        await Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url(id)) else { return nil }
+            return try? JSONDecoder().decode(VODCatalog.self, from: data)
+        }.value
+    }
+    nonisolated static func write(_ id: String, _ c: VODCatalog) async {
+        await Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(c) { try? data.write(to: url(id), options: .atomic) }
+        }.value
+    }
+}

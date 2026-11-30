@@ -13,7 +13,7 @@ struct XtreamClient {
         base = s; user = source.user; pass = source.pass
     }
 
-    private func api(_ action: String?, _ extra: [URLQueryItem] = []) async throws -> Any {
+    fileprivate func api(_ action: String?, _ extra: [URLQueryItem] = []) async throws -> Any {
         guard var c = URLComponents(string: base + "/player_api.php") else { throw AppError("That server address isn't valid") }
         var q = [URLQueryItem(name: "username", value: user), URLQueryItem(name: "password", value: pass)]
         if let a = action { q.append(URLQueryItem(name: "action", value: a)) }
@@ -24,7 +24,7 @@ struct XtreamClient {
         catch { throw AppError("The provider sent an unexpected reply") }
     }
 
-    private func pathPart(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s }
+    fileprivate func pathPart(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s }
 
     func loadLive(sourceId: String) async throws -> Catalog {
         let info = try await api(nil)
@@ -73,5 +73,91 @@ struct XtreamClient {
             guard let a = Double(jstr(e["start_timestamp"])), let b = Double(jstr(e["stop_timestamp"])) else { return nil }
             return Programme(title: b64(jstr(e["title"])), start: Date(timeIntervalSince1970: a), stop: Date(timeIntervalSince1970: b), desc: b64(jstr(e["description"])))
         }.sorted { $0.start < $1.start }
+    }
+}
+
+// MARK: movies & series
+extension XtreamClient {
+    func loadVOD(sourceId: String) async throws -> VODCatalog {
+        let u = pathPart(user), p = pathPart(pass)
+        func cats(_ action: String) async -> ([String: String], [String]) {
+            let list = (try? await api(action)) as? [[String: Any]] ?? []
+            var names: [String: String] = [:], order: [String] = []
+            for c in list { let n = jstr(c["category_name"]); names[jstr(c["category_id"])] = n; order.append(n) }
+            return (names, order)
+        }
+        let (mc, mo) = await cats("get_vod_categories")
+        let (sc, so) = await cats("get_series_categories")
+        let vods = (try await api("get_vod_streams")) as? [[String: Any]] ?? []
+        let movies: [Movie] = vods.enumerated().map { i, v in
+            let sid = Int(jstr(v["stream_id"])) ?? i
+            let ext = nonEmpty(jstr(v["container_extension"])) ?? "mp4"
+            return Movie(id: "\(sourceId):m\(sid)", streamId: sid, name: jstr(v["name"]).trimmingCharacters(in: .whitespaces),
+                         group: mc[jstr(v["category_id"])] ?? "Other", poster: nonEmpty(jstr(v["stream_icon"])),
+                         rating: Double(jstr(v["rating"])), added: Double(jstr(v["added"])), year: nonEmpty(jstr(v["year"])),
+                         url: "\(base)/movie/\(u)/\(p)/\(sid).\(ext)", sourceId: sourceId)
+        }
+        let sers = (try? await api("get_series")) as? [[String: Any]] ?? []
+        let series: [Series] = sers.enumerated().map { i, v in
+            let sid = Int(jstr(v["series_id"])) ?? i
+            return Series(id: "\(sourceId):s\(sid)", seriesId: sid, name: jstr(v["name"]).trimmingCharacters(in: .whitespaces),
+                          group: sc[jstr(v["category_id"])] ?? "Other", poster: nonEmpty(jstr(v["cover"])),
+                          rating: Double(jstr(v["rating"])), added: Double(jstr(v["last_modified"])),
+                          year: nonEmpty(String(jstr(v["releaseDate"]).prefix(4))), plot: nonEmpty(jstr(v["plot"])), sourceId: sourceId)
+        }
+        return VODCatalog(movies: movies, series: series, movieOrder: mo, seriesOrder: so, updated: Date().timeIntervalSince1970)
+    }
+
+    private static func dict(_ v: Any?) -> [String: Any] {
+        if let d = v as? [String: Any] { return d }
+        if let s = v as? String, let data = s.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] { return d }
+        return [:]
+    }
+    private static func firstString(_ v: Any?) -> String? {
+        if let a = v as? [Any] { return a.compactMap { nonEmpty(jstr($0)) }.first }
+        return nonEmpty(jstr(v))
+    }
+
+    func movieDetail(_ m: Movie) async -> VODDetail {
+        guard let id = m.streamId, let r = try? await api("get_vod_info", [URLQueryItem(name: "vod_id", value: String(id))]) as? [String: Any] else { return VODDetail() }
+        let i = Self.dict(r["info"])
+        return VODDetail(plot: nonEmpty(jstr(i["plot"])) ?? nonEmpty(jstr(i["description"])), backdrop: Self.firstString(i["backdrop_path"]),
+                         genre: nonEmpty(jstr(i["genre"])), cast: nonEmpty(jstr(i["cast"])) ?? nonEmpty(jstr(i["actors"])),
+                         director: nonEmpty(jstr(i["director"])), year: nonEmpty(String(jstr(i["releasedate"]).prefix(4))),
+                         duration: nonEmpty(jstr(i["duration"])), rating: nonEmpty(jstr(i["rating"])))
+    }
+
+    func seriesDetail(_ s: Series) async -> VODDetail {
+        guard let sid = s.seriesId, let r = try? await api("get_series_info", [URLQueryItem(name: "series_id", value: String(sid))]) as? [String: Any] else { return VODDetail() }
+        let info = Self.dict(r["info"])
+        let u = pathPart(user), p = pathPart(pass)
+        var eps: [Episode] = []
+        func add(_ e: [String: Any], season hint: Int?) {
+            let id = jstr(e["id"])
+            guard !id.isEmpty else { return }
+            let i = Self.dict(e["info"])
+            let season = Int(jstr(e["season"])) ?? hint ?? 1
+            let num = Int(jstr(e["episode_num"])) ?? (eps.filter { $0.season == season }.count + 1)
+            let ext = nonEmpty(jstr(e["container_extension"])) ?? "mp4"
+            eps.append(Episode(id: "\(s.id):\(id)", season: season, number: num,
+                               title: nonEmpty(jstr(e["title"])) ?? "Episode \(num)",
+                               url: "\(base)/series/\(u)/\(p)/\(id).\(ext)",
+                               still: nonEmpty(jstr(i["movie_image"])) ?? nonEmpty(jstr(i["cover_big"])) ?? Self.firstString(i["backdrop_path"]),
+                               plot: nonEmpty(jstr(i["plot"])) ?? nonEmpty(jstr(i["description"])) ?? nonEmpty(jstr(i["overview"])),
+                               duration: nonEmpty(jstr(i["duration"]))))
+        }
+        if let d = r["episodes"] as? [String: Any] {
+            for (k, v) in d { for e in v as? [[String: Any]] ?? [] { add(e, season: Int(k)) } }
+        } else if let a = r["episodes"] as? [Any] {
+            for (n, v) in a.enumerated() {
+                if let list = v as? [[String: Any]] { for e in list { add(e, season: n + 1) } }
+                else if let e = v as? [String: Any] { add(e, season: nil) }
+            }
+        }
+        eps.sort { ($0.season, $0.number) < ($1.season, $1.number) }
+        return VODDetail(plot: nonEmpty(jstr(info["plot"])) ?? s.plot, backdrop: Self.firstString(info["backdrop_path"]),
+                         genre: nonEmpty(jstr(info["genre"])), cast: nonEmpty(jstr(info["cast"])), director: nonEmpty(jstr(info["director"])),
+                         year: nonEmpty(String(jstr(info["releaseDate"]).prefix(4))) ?? s.year, duration: nil,
+                         rating: nonEmpty(jstr(info["rating"])), episodes: eps)
     }
 }

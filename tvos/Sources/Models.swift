@@ -17,6 +17,11 @@ struct Source: Codable, Identifiable, Equatable {
     var remoteUpdated: Double? = nil
     var hiddenLive: [String] = []
     var orderLive: [String] = []
+    // movies / series categories hidden or reordered on the website (optional: older saved data has none)
+    var hiddenMovies: [String]? = nil
+    var hiddenSeries: [String]? = nil
+    var orderMovies: [String]? = nil
+    var orderSeries: [String]? = nil
     // last load
     var updated: Double? = nil
     var liveCount: Int? = nil
@@ -39,6 +44,66 @@ struct Catalog: Codable {
     var channels: [Channel]
     var groupOrder: [String]
     var epgUrl: String? = nil     // guide link from the M3U header (url-tvg / x-tvg-url)
+}
+
+// MARK: movies & series
+struct Movie: Codable, Identifiable, Hashable {
+    var id: String
+    var streamId: Int?
+    var name: String
+    var group: String
+    var poster: String?
+    var rating: Double?
+    var added: Double?
+    var year: String?
+    var url: String
+    var sourceId: String
+}
+
+struct Episode: Codable, Identifiable, Hashable {
+    var id: String
+    var season: Int
+    var number: Int
+    var title: String
+    var url: String
+    var still: String?
+    var plot: String?
+    var duration: String?
+}
+
+struct Series: Codable, Identifiable, Hashable {
+    var id: String
+    var seriesId: Int?
+    var name: String
+    var group: String
+    var poster: String?
+    var rating: Double?
+    var added: Double?
+    var year: String?
+    var plot: String?
+    var sourceId: String
+    var episodes: [Episode]? = nil      // M3U playlists carry episodes in the list itself
+}
+
+struct VODCatalog: Codable {
+    var movies: [Movie]
+    var series: [Series]
+    var movieOrder: [String]
+    var seriesOrder: [String]
+    var updated: Double
+}
+
+/// Extra details shown on the movie / series pages
+struct VODDetail: Hashable {
+    var plot: String?
+    var backdrop: String?
+    var genre: String?
+    var cast: String?
+    var director: String?
+    var year: String?
+    var duration: String?
+    var rating: String?
+    var episodes: [Episode] = []
 }
 
 struct GroupInfo: Identifiable, Hashable {

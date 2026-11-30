@@ -101,7 +101,11 @@ final class Portal: ObservableObject {
                              type: type, server: server, user: jstr(p["user"]), pass: jstr(p["pass"]), url: url,
                              epgUrl: jstr(p["epgUrl"]), remoteId: rid, remoteUpdated: updated,
                              hiddenLive: (p["hidden"] as? [String: Any])?["live"] as? [String] ?? [],
-                             orderLive: (p["order"] as? [String: Any])?["live"] as? [String] ?? [])
+                             orderLive: (p["order"] as? [String: Any])?["live"] as? [String] ?? [],
+                             hiddenMovies: (p["hidden"] as? [String: Any])?["movies"] as? [String],
+                             hiddenSeries: (p["hidden"] as? [String: Any])?["series"] as? [String],
+                             orderMovies: (p["order"] as? [String: Any])?["movies"] as? [String],
+                             orderSeries: (p["order"] as? [String: Any])?["series"] as? [String])
             if let cur = lib.sources.first(where: { $0.remoteId == rid }) {
                 guard updated > (cur.remoteUpdated ?? 0) else { continue }
                 let norm = { (s: String) in s.lowercased().replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }

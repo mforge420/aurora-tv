@@ -80,6 +80,10 @@ jobs:
           run 4-settings 20 -screen settings
           run 5-guide 25 -screen guide
           run 6-vlc 30 -screen player -engine vlc
+          run 7-movies 30 -screen movies -engine apple
+          run 8-moviedetail 25 -screen moviedetail
+          run 9-seriesdetail 25 -screen seriesdetail
+          run 10-episode 30 -screen episodeplay
           xcrun simctl spawn $UDID log show --last 4m --predicate 'process == "LumoraTV" OR eventMessage CONTAINS[c] "lumoratv"' --style compact > out/device.log 2>/dev/null || true
           mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/LumoraTV* out/crashes/ 2>/dev/null || true
           tail -c 200000 out/device.log > out/device-tail.log; rm -f out/device.log

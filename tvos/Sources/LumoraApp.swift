@@ -6,6 +6,7 @@ struct LumoraApp: App {
     @StateObject private var pc = PlayerController.shared
     @StateObject private var portal = Portal.shared
     @StateObject private var epg = EPGStore.shared
+    @StateObject private var vod = VODLibrary.shared
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct LumoraApp: App {
                 .environmentObject(pc)
                 .environmentObject(portal)
                 .environmentObject(epg)
+                .environmentObject(vod)
                 .preferredColorScheme(.dark)
         }
     }
@@ -35,7 +37,9 @@ struct RootView: View {
                 TabView(selection: $tab) {
                     LiveView().tag(0).tabItem { Text("Live TV") }
                     GuideView().tag(1).tabItem { Text("TV Guide") }
-                    SettingsView().tag(2).tabItem { Text("Settings") }
+                    VODBrowser(kind: .movies).tag(2).tabItem { Text("Movies") }
+                    VODBrowser(kind: .series).tag(3).tabItem { Text("Series") }
+                    SettingsView().tag(4).tabItem { Text("Settings") }
                 }
             }
             VStack {
@@ -51,7 +55,9 @@ struct RootView: View {
             portal.start()
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
-            case "settings": tab = 2
+            case "movies", "moviedetail": tab = 2
+            case "series", "seriesdetail", "episodeplay": tab = 3
+            case "settings": tab = 4
             default: break
             }
         }
