@@ -12,6 +12,7 @@ const I = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
   guide2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>',
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10"/></svg>',
 };
 
@@ -38,7 +39,8 @@ async function route() {
   nav(state.loggedIn);
   if (state.setup) return setupView();
   if (!state.loggedIn) return loginView();
-  setTab(h.startsWith('#/playlist') ? 'playlists' : 'tvs');
+  setTab(h.startsWith('#/playlist') ? 'playlists' : h.startsWith('#/settings') ? 'settings' : 'tvs');
+  if (h.startsWith('#/settings')) return settingsView();
   const m = h.match(/^#\/device\/([\w-]+)/);
   if (m) return deviceView(m[1]);
   const c = h.match(/^#\/playlist\/([\w-]+)/);
@@ -49,7 +51,7 @@ async function route() {
 window.addEventListener('hashchange', route);
 function setTab(t) { for (const a of document.querySelectorAll('.tab-link')) a.classList.toggle('on', a.dataset.tab === t); }
 function nav(loggedIn) {
-  document.getElementById('topnav').innerHTML = loggedIn ? `<a class="tab-link" data-tab="tvs" href="#/">${I.tv}<span>TVs</span></a><a class="tab-link" data-tab="playlists" href="#/playlists">${I.list}<span>Playlists</span></a><button class="btn ghost sm" id="logout">Sign out</button>` : '';
+  document.getElementById('topnav').innerHTML = loggedIn ? `<a class="tab-link" data-tab="tvs" href="#/">${I.tv}<span>TVs</span></a><a class="tab-link" data-tab="playlists" href="#/playlists">${I.list}<span>Playlists</span></a><a class="tab-link" data-tab="settings" href="#/settings">${I.gear}<span>Settings</span></a><button class="btn ghost sm" id="logout">Sign out</button>` : '';
   document.getElementById('logout')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST' }); location.hash = '#/'; route(); });
 }
 
@@ -370,6 +372,57 @@ async function libraryView() {
     const p = L.playlists.find((v) => v.id === b.dataset.del);
     if (!confirm(`Delete “${p.name || 'this playlist'}”?${p.devices.length ? ` It will be removed from ${p.devices.length} TV${p.devices.length > 1 ? 's' : ''}.` : ''}`)) return;
     await api('/api/library/' + p.id, { method: 'DELETE' }); toast('Deleted'); libraryView();
+  };
+}
+
+// ------------------------------------------------------------------ settings
+const ratingLine = (r) => [r.imdb != null && `IMDb ★ ${r.imdb.toFixed(1)}`, r.rt != null && `🍅 ${r.rt}%`, r.mc != null && `Metacritic ${r.mc}`].filter(Boolean).join(' · ') || 'no scores listed';
+async function settingsView() {
+  const S = await api('/api/settings');
+  const o = S.omdb;
+  $app.innerHTML = `<div class="head"><div><h1>Settings</h1><p class="muted">Options shared by all your TVs.</p></div></div>
+    <div class="card sec">
+      <h2>Movie &amp; series ratings</h2>
+      <p class="muted" style="margin:6px 0 14px">Shows <b>IMDb</b>, <b>Rotten Tomatoes</b> and <b>Metacritic</b> scores on movie and series pages, using a free key from
+        <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">omdbapi.com</a> (choose <b>FREE</b>, then click the activation link they email you).
+        Scores are remembered for a month and shared by all your TVs, so the free 1,000 lookups a day go a long way.</p>
+      <div class="pl-stats" style="margin-bottom:14px">${o.set ? `<span class="pill tv">Key saved · ends in ${esc(o.hint)}</span>${o.at ? `<span class="pill">Added ${esc(ago(o.at))}</span>` : ''}` : '<span class="pill bad">No key yet</span>'}</div>
+      <form id="kf" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input class="in" name="key" placeholder="${o.set ? 'Paste a new key to replace it' : 'Paste your OMDb key'}" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" required>
+        <button class="btn primary">${o.set ? 'Replace key' : 'Save key'}</button>
+        ${o.set ? '<button class="btn ghost" type="button" id="kdel">Remove</button>' : ''}
+      </form>
+      <div class="err" id="ke"></div>
+    </div>
+    ${o.set ? `<div class="card sec">
+      <h2>Try it</h2>
+      <p class="muted" style="margin:6px 0 14px">Type a title the way your provider names it, e.g. <i>EN - The Matrix (1999)</i>.</p>
+      <form id="tf" style="display:flex;gap:10px;flex-wrap:wrap">
+        <input class="in" name="t" placeholder="Movie or series title" style="flex:1;min-width:220px" required>
+        <select class="in" name="type" style="width:auto"><option value="movie">Movie</option><option value="series">Series</option></select>
+        <button class="btn">Look up</button>
+      </form>
+      <div id="tr" style="margin-top:12px"></div>
+    </div>` : ''}`;
+  const kf = document.getElementById('kf');
+  kf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const b = kf.querySelector('button.primary'); b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const r = await api('/api/settings/omdb', { method: 'PUT', body: { key: kf.key.value.trim() } });
+      toast(`Key works: ${r.sample.title} — ${ratingLine(r.sample)}`); settingsView();
+    } catch (e) { document.getElementById('ke').textContent = e.message; b.disabled = false; b.textContent = o.set ? 'Replace key' : 'Save key'; }
+  };
+  const del = document.getElementById('kdel');
+  if (del) del.onclick = async () => { if (!confirm('Remove the OMDb key? TVs will stop showing IMDb and Rotten Tomatoes scores.')) return; await api('/api/settings/omdb', { method: 'DELETE' }); toast('Removed'); settingsView(); };
+  const tf = document.getElementById('tf');
+  if (tf) tf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = document.getElementById('tr'); out.innerHTML = '<span class="muted">Looking up…</span>';
+    try {
+      const r = await api(`/api/ratings?type=${tf.type.value}&t=${encodeURIComponent(tf.t.value)}`);
+      out.innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : r.found ? `<b>${esc(r.title)}</b> <span class="muted">(${esc(r.year)})</span><br>${esc(ratingLine(r))}` : `<span class="muted">Not found on OMDb${r.query ? ` (searched “${esc(r.query)}”)` : ''}</span>`;
+    } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
 }
 

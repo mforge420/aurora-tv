@@ -113,11 +113,17 @@ extension XtreamClient {
         return (series, so)
     }
 
-    /// 0–10 rating (from "rating", else "rating_5based" × 2); nil when missing or zero
+    /// 0–10 rating (from "rating", else "rating_5based" × 2); nil when missing, zero, or exactly 10 —
+    /// many panels fill in 10 (or 5 of 5) for titles they have no rating for.
     static func rating(_ v: [String: Any]) -> Double? {
-        if let r = Double(jstr(v["rating"])), r > 0 { return min(10, r) }
-        if let r = Double(jstr(v["rating_5based"])), r > 0 { return min(10, r * 2) }
+        if let r = Double(jstr(v["rating"])), r > 0, r < 10 { return r }
+        if let r = Double(jstr(v["rating_5based"])), r > 0, r < 5 { return r * 2 }
         return nil
+    }
+    /// Rating text from a detail page, without the placeholder 10s
+    static func ratingText(_ v: Any?) -> String? {
+        guard let r = Double(jstr(v)), r > 0, r < 10 else { return nil }
+        return String(format: "%.1f", r)
     }
 
     private static func dict(_ v: Any?) -> [String: Any] {
@@ -136,7 +142,7 @@ extension XtreamClient {
         return VODDetail(plot: nonEmpty(jstr(i["plot"])) ?? nonEmpty(jstr(i["description"])), backdrop: Self.firstString(i["backdrop_path"]),
                          genre: nonEmpty(jstr(i["genre"])), cast: nonEmpty(jstr(i["cast"])) ?? nonEmpty(jstr(i["actors"])),
                          director: nonEmpty(jstr(i["director"])), year: nonEmpty(String(jstr(i["releasedate"]).prefix(4))),
-                         duration: nonEmpty(jstr(i["duration"])), rating: nonEmpty(jstr(i["rating"])))
+                         duration: nonEmpty(jstr(i["duration"])), rating: Self.ratingText(i["rating"]))
     }
 
     func seriesDetail(_ s: Series) async -> VODDetail {
@@ -170,6 +176,6 @@ extension XtreamClient {
         return VODDetail(plot: nonEmpty(jstr(info["plot"])) ?? s.plot, backdrop: Self.firstString(info["backdrop_path"]),
                          genre: nonEmpty(jstr(info["genre"])), cast: nonEmpty(jstr(info["cast"])), director: nonEmpty(jstr(info["director"])),
                          year: nonEmpty(String(jstr(info["releaseDate"]).prefix(4))) ?? s.year, duration: nil,
-                         rating: nonEmpty(jstr(info["rating"])), episodes: eps)
+                         rating: Self.ratingText(info["rating"]), episodes: eps)
     }
 }

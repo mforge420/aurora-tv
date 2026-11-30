@@ -8,7 +8,7 @@ enum VODTarget: Hashable {
     var id: String { switch self { case .movie(let m): return m.id; case .series(let s): return s.id } }
     var title: String { switch self { case .movie(let m): return m.name; case .series(let s): return s.name } }
     var poster: String? { switch self { case .movie(let m): return m.poster; case .series(let s): return s.poster } }
-    var rating: Double? { switch self { case .movie(let m): return m.rating; case .series(let s): return s.rating } }
+    var rating: Double? { switch self { case .movie(let m): return realScore(m.rating); case .series(let s): return realScore(s.rating) } }
     var added: Double? { switch self { case .movie(let m): return m.added; case .series(let s): return s.added } }
 }
 
@@ -23,6 +23,7 @@ struct VODBrowser: View {
     @State private var sort = UserDefaults.standard.string(forKey: "vod.sort") ?? "default"   // default | rating | newest | az
     private static let sorts: [(String, String)] = [("default", "Default"), ("rating", "Top rated"), ("newest", "Newest"), ("az", "A–Z")]
     @FocusState private var focus: String?
+    @ObservedObject private var ratings = RatingsStore.shared
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -57,7 +58,7 @@ struct VODBrowser: View {
         if !gs.contains(where: { $0.name == group }) { group = gs.first(where: { $0.name == VODLibrary.allGroup })?.name ?? VODLibrary.allGroup }
         var list: [VODTarget] = kind == .movies ? vod.movies(in: group).map { .movie($0) } : vod.series(in: group).map { .series($0) }
         switch sort {
-        case "rating": list.sort { ($0.rating ?? -1) > ($1.rating ?? -1) }
+        case "rating": list.sort { (VODLibrary.score($0.id, $0.rating) ?? -1) > (VODLibrary.score($1.id, $1.rating) ?? -1) }
         case "newest": list.sort { ($0.added ?? 0) > ($1.added ?? 0) }
         case "az": list.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         default: break
@@ -120,7 +121,7 @@ struct VODBrowser: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(232), spacing: 44), count: 5), alignment: .leading, spacing: 46) {
                     ForEach(items, id: \.id) { t in
                         VStack(alignment: .leading, spacing: 12) {
-                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id), rating: t.rating) }
+                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id), rating: t.rating, ext: ratings.get(t.id)) }
                                 .buttonStyle(.card)
                                 .focused($focus, equals: "i:" + t.id)
                             Text(t.title).font(.system(size: 21, weight: .semibold)).lineLimit(2).frame(width: 232, alignment: .leading)
@@ -139,6 +140,7 @@ struct PosterImage: View {
     var progress: Double? = nil
     var watched = false
     var rating: Double? = nil
+    var ext: ExtRatings? = nil
     var width: CGFloat = 232
     var height: CGFloat = 348
 
@@ -160,7 +162,16 @@ struct PosterImage: View {
             if watched { Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(.white, Theme.accent).padding(10) }
         }
         .overlay(alignment: .topLeading) {
-            if let r = rating, r > 0 {
+            if let t = ext?.rt {
+                HStack(spacing: 4) {
+                    Text(t >= 60 ? "🍅" : "🟢")
+                    Text("\(t)%").monospacedDigit()
+                }
+                .font(.system(size: 19, weight: .heavy))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.7)))
+                .padding(10)
+            } else if let r = ext?.imdb ?? realScore(rating) {
                 HStack(spacing: 4) {
                     Image(systemName: "star.fill").foregroundStyle(hex(0xFBBF24))
                     Text(String(format: "%.1f", r)).monospacedDigit()
@@ -210,6 +221,7 @@ struct MovieDetailView: View {
     @EnvironmentObject var vod: VODLibrary
     @State private var info = VODDetail()
     @State private var play: (item: PlayItem, fromStart: Bool)?
+    @ObservedObject private var ratings = RatingsStore.shared
 
     var body: some View {
         ZStack {
@@ -219,6 +231,7 @@ struct MovieDetailView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Text(movie.name).font(.system(size: 60, weight: .heavy)).lineLimit(2)
                     Text(meta).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.text2)
+                    if let r = ratings.get(movie.id), !r.isEmpty { ExternalRatingsRow(r: r) }
                     if let p = info.plot { Text(p).font(.system(size: 26)).lineLimit(6).foregroundStyle(.white.opacity(0.9)) }
                     if let c = info.cast { Text("Cast: \(c)").font(.system(size: 22)).foregroundStyle(Theme.text2).lineLimit(2) }
                     if let d = info.director { Text("Director: \(d)").font(.system(size: 22)).foregroundStyle(Theme.text2).lineLimit(1) }
@@ -239,6 +252,7 @@ struct MovieDetailView: View {
             .padding(80)
         }
         .task {
+            Task { await ratings.load(id: movie.id, title: movie.name, year: movie.year, type: "movie") }
             info = await vod.detail(movie)
             if UserDefaults.standard.string(forKey: "screen") == "movieplay" { start(fromStart: true) }   // CI
         }
@@ -248,7 +262,7 @@ struct MovieDetailView: View {
     }
 
     private var meta: String {
-        [info.year ?? movie.year, info.duration, (info.rating ?? movie.rating.map { String(format: "%.1f", $0) }).map { "★ \($0)" }, info.genre]
+        [info.year ?? movie.year, info.duration, ratings.get(movie.id)?.imdb == nil ? (info.rating ?? realScore(movie.rating).map { String(format: "%.1f", $0) }).map { "★ \($0)" } : nil, info.genre]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
     private func start(fromStart: Bool) {
@@ -262,6 +276,7 @@ struct SeriesDetailView: View {
     @State private var info = VODDetail()
     @State private var loaded = false
     @State private var season = 1
+    @ObservedObject private var ratings = RatingsStore.shared
     @State private var play: (index: Int, fromStart: Bool)?
 
     private var seasons: [Int] { Array(Set(info.episodes.map(\.season))).sorted() }
@@ -277,8 +292,9 @@ struct SeriesDetailView: View {
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     Text(series.name).font(.system(size: 54, weight: .heavy)).lineLimit(1)
-                    Text([info.year ?? series.year, info.genre, info.rating.map { "★ \($0)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                    Text([info.year ?? series.year, info.genre, ratings.get(series.id)?.imdb == nil ? (info.rating ?? realScore(series.rating).map { String(format: "%.1f", $0) }).map { "★ \($0)" } : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                         .font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.text2)
+                    if let r = ratings.get(series.id), !r.isEmpty { ExternalRatingsRow(r: r) }
                     if let p = info.plot ?? series.plot { Text(p).font(.system(size: 23)).lineLimit(3).foregroundStyle(.white.opacity(0.9)) }
                     if !loaded { HStack(spacing: 12) { ProgressView(); Text("Loading episodes…") }.font(.system(size: 24)) }
                     else if info.episodes.isEmpty { Text("No episodes found").font(.system(size: 24)).foregroundStyle(Theme.text2) }
@@ -310,6 +326,7 @@ struct SeriesDetailView: View {
             .padding(.horizontal, 70).padding(.top, 50)
         }
         .task {
+            Task { await ratings.load(id: series.id, title: series.name, year: series.year, type: "series") }
             info = await vod.detail(series)
             loaded = true
             // start on the season of the next unwatched episode

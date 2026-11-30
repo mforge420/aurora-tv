@@ -164,7 +164,7 @@ struct SearchView: View {
                 LazyHStack(alignment: .top, spacing: 36) {
                     ForEach(items, id: \.id) { t in
                         VStack(alignment: .leading, spacing: 10) {
-                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id), rating: t.rating, width: 200, height: 300) }
+                            NavigationLink(value: t) { PosterImage(url: t.poster, title: t.title, progress: vod.progress(t.id), watched: vod.watched.contains(t.id), rating: t.rating, ext: RatingsStore.shared.get(t.id), width: 200, height: 300) }
                                 .buttonStyle(.card)
                             Text(t.title).font(.system(size: 19, weight: .semibold)).lineLimit(2).frame(width: 200, alignment: .leading)
                         }

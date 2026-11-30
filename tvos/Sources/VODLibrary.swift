@@ -7,6 +7,9 @@ enum VODKind { case movies, series }
 /// Also favourites, resume positions and watched marks.
 @MainActor
 final class VODLibrary: ObservableObject {
+    /// Best known score for sorting: IMDb (looked up) else the provider's own rating
+    static func score(_ id: String, _ provider: Double?) -> Double? { RatingsStore.shared.get(id)?.imdb ?? realScore(provider) }
+
     static let shared = VODLibrary()
     static let continueGroup = "▶ Continue watching"
     static let recentGroup = "✦ Recently added"
@@ -130,7 +133,7 @@ final class VODLibrary: ObservableObject {
         let cont = continueItems(kind).count
         if cont > 0 { out.append(GroupInfo(name: Self.continueGroup, count: cont)) }
         out.append(GroupInfo(name: Self.recentGroup, count: min(all, 200)))
-        let rated = kind == .movies ? c.movies.filter { ($0.rating ?? 0) > 0 }.count : c.series.filter { ($0.rating ?? 0) > 0 }.count
+        let rated = kind == .movies ? c.movies.filter { Self.score($0.id, $0.rating) != nil }.count : c.series.filter { Self.score($0.id, $0.rating) != nil }.count
         if rated > 0 { out.append(GroupInfo(name: Self.topGroup, count: min(rated, 200))) }
         out.append(GroupInfo(name: Self.favGroup, count: kind == .movies ? c.movies.filter { favs.contains($0.id) }.count : c.series.filter { favs.contains($0.id) }.count))
         out.append(GroupInfo(name: Self.allGroup, count: all))
@@ -144,7 +147,9 @@ final class VODLibrary: ObservableObject {
         switch group {
         case Self.continueGroup: return continueItems(.movies).compactMap { id in list.first { $0.id == id } }
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
-        case Self.topGroup: return Array(list.filter { ($0.rating ?? 0) > 0 }.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }.prefix(200))
+        case Self.topGroup:
+            let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
         case Self.favGroup: return list.filter { favs.contains($0.id) }
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }
@@ -158,7 +163,9 @@ final class VODLibrary: ObservableObject {
         switch group {
         case Self.continueGroup: return recentSeries.compactMap { id in list.first { $0.id == id } }
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
-        case Self.topGroup: return Array(list.filter { ($0.rating ?? 0) > 0 }.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }.prefix(200))
+        case Self.topGroup:
+            let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
         case Self.favGroup: return list.filter { favs.contains($0.id) }
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }

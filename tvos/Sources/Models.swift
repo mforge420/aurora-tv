@@ -71,6 +71,9 @@ struct Episode: Codable, Identifiable, Hashable {
     var duration: String?
 }
 
+/// Provider rating without the placeholder 10s some panels use for "no rating"
+func realScore(_ r: Double?) -> Double? { r.flatMap { $0 > 0 && $0 < 10 ? $0 : nil } }
+
 struct Series: Codable, Identifiable, Hashable {
     var id: String
     var seriesId: Int?

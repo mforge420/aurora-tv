@@ -168,6 +168,15 @@ final class Portal: ObservableObject {
     }
 
     // MARK: http
+    /// Outside ratings through the website (nil when this TV isn't linked to the website)
+    func ratings(title: String, year: String?, type: String) async -> [String: Any]? {
+        guard enabled, claimed else { return nil }
+        var c = URLComponents()
+        c.queryItems = [URLQueryItem(name: "t", value: title), URLQueryItem(name: "type", value: type)] + (year.map { [URLQueryItem(name: "y", value: $0)] } ?? [])
+        guard let q = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B"), let r = try? await request("GET", "/api/device/ratings?" + q, body: nil), r.1 == 200 else { return nil }
+        return r.0
+    }
+
     private func info() -> [String: Any] {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         return ["version": "tvOS \(v)", "model": "Apple TV · tvOS \(UIDevice.current.systemVersion)"]

@@ -219,6 +219,31 @@ async function handleAdmin(req, env, path) {
       })),
     });
   }
+  // ---- settings (outside ratings key; never sent back, only its last 4 characters)
+  if (path === '/api/settings' && m === 'GET') {
+    const k = await omdbKey(env);
+    const at = (await env.DB.prepare("SELECT v FROM meta WHERE k = 'omdb_at'").first())?.v;
+    return json({ omdb: k ? { set: true, hint: k.slice(-4), at: Number(at) || null } : { set: false } });
+  }
+  if (path === '/api/settings/omdb' && m === 'PUT') {
+    const key = str((await body(req)).key, 64).replace(/\s/g, '');
+    if (!/^[A-Za-z0-9]{6,40}$/.test(key)) return err(400, 'That doesn\'t look like an OMDb key');
+    const j = await omdbFetch(key, { i: 'tt0111161' });
+    if (j.error || j.Response !== 'True') return err(400, j.error === 'Invalid API key!' ? 'OMDb says this key isn\'t valid. Did you click the activation link in their email?' : (j.error || j.Error || 'OMDb didn\'t accept the key'));
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('omdb_key', ?)").bind(key),
+      env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('omdb_at', ?)").bind(String(now())),
+    ]);
+    return json({ ok: true, sample: omdbOut(j) });
+  }
+  if (path === '/api/settings/omdb' && m === 'DELETE') {
+    await env.DB.prepare("DELETE FROM meta WHERE k IN ('omdb_key', 'omdb_at')").run();
+    return json({ ok: true });
+  }
+  if (path === '/api/ratings' && m === 'GET') {
+    const q = Object.fromEntries(new URL(req.url).searchParams);
+    return json(await lookupRatings(env, { t: str(q.t, 200), y: str(q.y, 4), type: q.type, imdb: str(q.imdb, 12) }));
+  }
   // ---- shared playlist library
   if (path === '/api/library' && m === 'GET') {
     const pls = (await env.DB.prepare('SELECT * FROM library ORDER BY name').all()).results;
@@ -383,6 +408,73 @@ async function handleAdmin(req, env, path) {
   return err(404, 'Not found');
 }
 
+// ------------------------------------------------------------------ outside ratings (OMDb: IMDb, Rotten Tomatoes, Metacritic)
+// The key lives in D1 meta (set on the website's Settings page). Answers are cached in KV for 30 days
+// (7 for "not found") and shared by every TV, so each title costs one lookup.
+const OMDB = 'https://www.omdbapi.com/';
+async function omdbKey(env) { return (await env.DB.prepare("SELECT v FROM meta WHERE k = 'omdb_key'").first())?.v || ''; }
+const TAGS = /\b(4k|uhd|fhd|hd|sd|hevc|h\.?26[45]|x26[45]|1080p?|720p?|2160p?|hdr|dolby|atmos|multi[- ]?(sub|audio|lang)s?|sub(bed|s)?|dubbed|vost(fr)?|vf|vo|extended|remastered|imax|unrated|director'?s cut)\b/gi;
+function cleanTitle(raw) {
+  let t = String(raw || '');
+  let year = null;
+  const y = t.match(/[([]\s*((?:19|20)\d\d)\s*[)\]]|[\s\-–]((?:19|20)\d\d)\s*$/);
+  if (y) year = y[1] || y[2];
+  t = t.replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ')                       // [MULTI-SUB] {tags}
+    .replace(/\(\s*(?:19|20)\d\d\s*\)/g, ' ')                         // (1999)
+    .replace(/^\s*(?:\|[^|]{1,12}\|\s*|[A-Z0-9]{2,6}(?:[-+ ][A-Z0-9]{1,6})?\s*[-|•]\s+|[A-Z]{2,4}\s*\|\s*)+/, ' ') // "EN - ", "|EN| ", "4K-NF - "
+    .replace(/\s[-–]\s*(?:19|20)\d\d\s*$/, ' ')
+    .replace(TAGS, ' ')
+    .replace(/[._]+/g, ' ').replace(/\s*[-–|:]\s*$/, '').replace(/\s+/g, ' ').trim();
+  return { title: t, year };
+}
+function omdbOut(j) {
+  const r = Object.fromEntries((j.Ratings || []).map((x) => [x.Source, x.Value]));
+  const num = (v) => { const n = parseFloat(String(v || '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : null; };
+  return {
+    found: true, title: j.Title, year: j.Year, imdbId: j.imdbID,
+    imdb: num(j.imdbRating), votes: num(j.imdbVotes), rt: num(r['Rotten Tomatoes']), mc: num(j.Metascore ?? r.Metacritic),
+    rated: j.Rated && j.Rated !== 'N/A' ? j.Rated : null,
+  };
+}
+async function omdbFetch(key, params) {
+  const u = new URL(OMDB);
+  u.searchParams.set('apikey', key);
+  for (const [k, v] of Object.entries(params)) if (v) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: { accept: 'application/json' } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || /invalid api key|limit reached/i.test(j.Error || '')) return { error: j.Error || 'OMDb refused the key' };
+  return j;
+}
+async function lookupRatings(env, q) {
+  const key = await omdbKey(env);
+  if (!key) return { configured: false };
+  const type = q.type === 'series' ? 'series' : 'movie';
+  const { title, year: y2 } = cleanTitle(q.t);
+  const year = /^(19|20)\d\d$/.test(q.y || '') ? q.y : y2;
+  const imdb = /^tt\d{5,10}$/.test(q.imdb || '') ? q.imdb : null;
+  if (!title && !imdb) return { configured: true, found: false };
+  const ck = 'r1:' + (imdb || `${type}:${title.toLowerCase()}:${year || ''}`);
+  const hit = await env.FILES.get(ck, { type: 'json' });
+  if (hit) return { configured: true, ...hit };
+  let j = await omdbFetch(key, imdb ? { i: imdb } : { t: title, y: year, type });
+  if (j.error) return { configured: true, found: false, error: j.error };
+  // not found: the year is often off by one, "XX: " may be a provider tag, "(US)" confuses OMDb
+  const alts = [];
+  if (year) alts.push({ t: title, type });
+  const bare = title.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  if (bare !== title) alts.push({ t: bare, y: year, type });
+  const untagged = title.replace(/^[A-Z0-9]{2,4}:\s+/, '');
+  if (untagged !== title) alts.push({ t: untagged, y: year, type });
+  for (const a of alts) {
+    if (imdb || j.Response === 'True' || j.error) break;
+    j = await omdbFetch(key, a);
+  }
+  if (j.error) return { configured: true, found: false, error: j.error };
+  const out = j.Response === 'True' ? omdbOut(j) : { found: false, query: title };
+  await env.FILES.put(ck, JSON.stringify(out), { expirationTtl: (out.found ? 30 : 7) * 86400 });
+  return { configured: true, ...out };
+}
+
 // ------------------------------------------------------------------ device API
 async function deviceAuth(req, env) {
   const m = (req.headers.get('authorization') || '').match(/^Bearer ([\w-]+)\.([\w-]+)$/);
@@ -471,6 +563,11 @@ async function handleDevice(req, env, path) {
     const label = 'tv:' + str(d.name, 60);
     await env.DB.prepare('UPDATE library SET categories = ?, cat_source = ?, cat_at = ? WHERE id = ?').bind(JSON.stringify(cats), label, now(), id).run();
     return json({ ok: true });
+  }
+  // Ratings from IMDb / Rotten Tomatoes / Metacritic (through the website's OMDb key, cached)
+  if (path === '/api/device/ratings' && req.method === 'GET' && d.claimed) {
+    const q = Object.fromEntries(new URL(req.url).searchParams);
+    return json(await lookupRatings(env, { t: str(q.t, 200), y: str(q.y, 4), type: q.type, imdb: str(q.imdb, 12) }));
   }
   return err(404, 'Not found');
 }
