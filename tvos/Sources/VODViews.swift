@@ -83,11 +83,15 @@ struct VODBrowser: View {
                 Text(displayGroup(group).replacingOccurrences(of: "▶ ", with: "").replacingOccurrences(of: "✦ ", with: ""))
                     .font(.system(size: 34, weight: .heavy)).lineLimit(1)
                 Spacer()
-                if vod.loading { HStack(spacing: 10) { ProgressView(); Text("Loading…") }.font(.system(size: 22)) }
+                if vod.loading { HStack(spacing: 10) { ProgressView(); Text(vod.status ?? "Loading…") }.font(.system(size: 22)) }
                 else { Text("\(items.count) \(kind == .movies ? "movies" : "series")").font(.system(size: 22)).foregroundStyle(Theme.text2) }
             }
-            if let e = vod.errorText, items.isEmpty { Text(e).font(.system(size: 26)).foregroundStyle(.orange).padding(.top, 20) }
-            else if items.isEmpty && !vod.loading {
+            if let e = vod.errorText, items.isEmpty, !vod.loading {
+                Text(e + "\nOpen this tab again to retry.").font(.system(size: 26)).foregroundStyle(.orange).padding(.top, 20)
+            } else if items.isEmpty && vod.loading {
+                Text("Big playlists can take a minute or two the first time. You can use other tabs meanwhile.")
+                    .font(.system(size: 24)).foregroundStyle(Theme.text2).padding(.top, 20)
+            } else if items.isEmpty && !vod.loading {
                 Text(group == VODLibrary.favGroup ? "No favorites yet. Open a title and choose Favorite." : "Nothing here").font(.system(size: 26)).foregroundStyle(Theme.text2).padding(.top, 20)
             }
             ScrollView {

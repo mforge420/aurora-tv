@@ -33,40 +33,79 @@ final class VODLibrary: ObservableObject {
     }
 
     // MARK: loading
+    // The download runs in its own task: leaving the screen (or tvOS rebuilding it) must not cancel it.
+    @Published private(set) var status: String?
+    private var loadTask: Task<Void, Never>?
+
+    /// Start loading if needed and wait for it (the wait can be cancelled; the download continues)
     func ensureLoaded() async {
         guard let s = Library.shared.active else { catalog = nil; version += 1; return }
-        if sourceId == s.id, let c = catalog {
-            if Date().timeIntervalSince1970 - c.updated > 24 * 3600, !loading { await refresh(s) }
+        if sourceId != s.id {
+            loadTask?.cancel()
+            loadTask = nil
+            sourceId = s.id
+            catalog = nil
+            details = [:]
+            errorText = nil
+            version += 1
+            loadTask = Task { [weak self] in await self?.load(s) }
+        } else if let c = catalog, loadTask == nil, Date().timeIntervalSince1970 - c.updated > 24 * 3600 {
+            loadTask = Task { [weak self] in await self?.refresh(s) }          // daily refresh in the background
+        } else if catalog == nil, loadTask == nil {
+            loadTask = Task { [weak self] in await self?.load(s) }             // an earlier attempt failed: try again
+        }
+        await loadTask?.value
+    }
+
+    private func load(_ s: Source) async {
+        if let c = await Self.read(s.id) {
+            guard sourceId == s.id else { return }
+            catalog = c; version += 1
+            loadTask = nil
+            if Date().timeIntervalSince1970 - c.updated > 24 * 3600 {
+                loadTask = Task { [weak self] in await self?.refresh(s) }
+            }
             return
         }
-        sourceId = s.id
-        catalog = nil
-        details = [:]
-        version += 1
-        if let c = await Self.read(s.id) {
-            catalog = c; version += 1
-            if Date().timeIntervalSince1970 - c.updated > 24 * 3600 { Task { await self.refresh(s) } }
-        } else {
-            await refresh(s)
-        }
+        await refresh(s)
     }
 
     func refresh(_ s: Source) async {
         loading = true
         errorText = nil
-        defer { loading = false }
-        do {
-            let c: VODCatalog
-            switch s.type {
-            case .xtream: c = try await XtreamClient(source: s).loadVOD(sourceId: s.id)
-            case .m3u:
-                let text = try await Net.text(s.url)
-                c = await Task.detached { M3U.parseVOD(text, sourceId: s.id) }.value
-            }
+        defer { loading = false; status = nil; if sourceId == s.id { loadTask = nil } }
+        func isCancel(_ e: Error) -> Bool { e is CancellationError || (e as? URLError)?.code == .cancelled }
+        switch s.type {
+        case .xtream:
+            let x = XtreamClient(source: s)
+            var movies = catalog?.movies ?? [], mo = catalog?.movieOrder ?? []
+            var series = catalog?.series ?? [], so = catalog?.seriesOrder ?? []
+            status = "Loading movies…"
+            do {
+                (movies, mo) = try await x.loadMovies(sourceId: s.id)
+                guard sourceId == s.id else { return }
+                catalog = VODCatalog(movies: movies, series: series, movieOrder: mo, seriesOrder: so, updated: catalog?.updated ?? 0)
+                version += 1
+            } catch { if !isCancel(error) { errorText = "Movies: " + error.localizedDescription } }
+            if Task.isCancelled { return }
+            status = "Loading series…"
+            do {
+                (series, so) = try await x.loadSeries(sourceId: s.id)
+            } catch { if !isCancel(error) { errorText = (errorText.map { $0 + " · " } ?? "") + "Series: " + error.localizedDescription } }
+            guard sourceId == s.id, !Task.isCancelled else { return }
+            let c = VODCatalog(movies: movies, series: series, movieOrder: mo, seriesOrder: so,
+                               updated: errorText == nil ? Date().timeIntervalSince1970 : 0)   // retry next time if something failed
+            catalog = c; version += 1
             await Self.write(s.id, c)
-            if Library.shared.active?.id == s.id { catalog = c; version += 1 }
-        } catch {
-            errorText = error.localizedDescription
+        case .m3u:
+            status = "Loading movies & series…"
+            do {
+                let text = try await Net.text(s.url)
+                let c = await Task.detached { M3U.parseVOD(text, sourceId: s.id) }.value
+                guard sourceId == s.id else { return }
+                catalog = c; version += 1
+                await Self.write(s.id, c)
+            } catch { if !isCancel(error) { errorText = error.localizedDescription } }
         }
     }
 

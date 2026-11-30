@@ -78,17 +78,17 @@ struct XtreamClient {
 
 // MARK: movies & series
 extension XtreamClient {
-    func loadVOD(sourceId: String) async throws -> VODCatalog {
+    private func categories(_ action: String) async -> ([String: String], [String]) {
+        let list = (try? await api(action)) as? [[String: Any]] ?? []
+        var names: [String: String] = [:], order: [String] = []
+        for c in list { let n = jstr(c["category_name"]); names[jstr(c["category_id"])] = n; order.append(n) }
+        return (names, order)
+    }
+
+    func loadMovies(sourceId: String) async throws -> ([Movie], [String]) {
         let u = pathPart(user), p = pathPart(pass)
-        func cats(_ action: String) async -> ([String: String], [String]) {
-            let list = (try? await api(action)) as? [[String: Any]] ?? []
-            var names: [String: String] = [:], order: [String] = []
-            for c in list { let n = jstr(c["category_name"]); names[jstr(c["category_id"])] = n; order.append(n) }
-            return (names, order)
-        }
-        let (mc, mo) = await cats("get_vod_categories")
-        let (sc, so) = await cats("get_series_categories")
-        let vods = (try await api("get_vod_streams")) as? [[String: Any]] ?? []
+        let (mc, mo) = await categories("get_vod_categories")
+        guard let vods = (try await api("get_vod_streams")) as? [[String: Any]] else { throw AppError("The provider sent no movie list") }
         let movies: [Movie] = vods.enumerated().map { i, v in
             let sid = Int(jstr(v["stream_id"])) ?? i
             let ext = nonEmpty(jstr(v["container_extension"])) ?? "mp4"
@@ -97,7 +97,12 @@ extension XtreamClient {
                          rating: Double(jstr(v["rating"])), added: Double(jstr(v["added"])), year: nonEmpty(jstr(v["year"])),
                          url: "\(base)/movie/\(u)/\(p)/\(sid).\(ext)", sourceId: sourceId)
         }
-        let sers = (try? await api("get_series")) as? [[String: Any]] ?? []
+        return (movies, mo)
+    }
+
+    func loadSeries(sourceId: String) async throws -> ([Series], [String]) {
+        let (sc, so) = await categories("get_series_categories")
+        guard let sers = (try await api("get_series")) as? [[String: Any]] else { throw AppError("The provider sent no series list") }
         let series: [Series] = sers.enumerated().map { i, v in
             let sid = Int(jstr(v["series_id"])) ?? i
             return Series(id: "\(sourceId):s\(sid)", seriesId: sid, name: jstr(v["name"]).trimmingCharacters(in: .whitespaces),
@@ -105,7 +110,7 @@ extension XtreamClient {
                           rating: Double(jstr(v["rating"])), added: Double(jstr(v["last_modified"])),
                           year: nonEmpty(String(jstr(v["releaseDate"]).prefix(4))), plot: nonEmpty(jstr(v["plot"])), sourceId: sourceId)
         }
-        return VODCatalog(movies: movies, series: series, movieOrder: mo, seriesOrder: so, updated: Date().timeIntervalSince1970)
+        return (series, so)
     }
 
     private static func dict(_ v: Any?) -> [String: Any] {

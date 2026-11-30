@@ -3,8 +3,8 @@ import Foundation
 enum Net {
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 25
-        c.timeoutIntervalForResource = 180
+        c.timeoutIntervalForRequest = 60          // seconds without data
+        c.timeoutIntervalForResource = 900        // whole download: huge movie lists can take minutes
         c.httpAdditionalHeaders = ["User-Agent": "LumoraTV/1.0 (AppleTV)"]
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: c)
