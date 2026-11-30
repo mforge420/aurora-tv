@@ -1,0 +1,76 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject var lib: Library
+    @EnvironmentObject var portal: Portal
+    @State private var showAdd = false
+    @State private var confirmRemove: Source?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 40) {
+                section("Playlists") {
+                    ForEach(lib.sources) { s in playlistRow(s) }
+                    Button { showAdd = true } label: { Label("Add playlist", systemImage: "plus") }.buttonStyle(PillStyle(primary: true))
+                }
+                section("Remote management") {
+                    Text("Manage this Apple TV's playlists from the Lumora website, from anywhere.").font(.system(size: 26)).foregroundStyle(Theme.text2)
+                    PairingStatus()
+                    HStack(spacing: 20) {
+                        if portal.enabled {
+                            Button("Check now") { Task { await portal.sync() } }.buttonStyle(PillStyle())
+                            Button("Turn off") { portal.disable() }.buttonStyle(PillStyle())
+                        } else {
+                            Button("Pair with the website") { Task { await portal.enable() } }.buttonStyle(PillStyle(primary: true))
+                        }
+                    }
+                }
+                section("Recently watched") {
+                    HStack(spacing: 20) {
+                        Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channels in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)
+                        Button("Clear") { lib.clearRecents() }.buttonStyle(PillStyle()).disabled(lib.recents.isEmpty)
+                    }
+                }
+                section("About") {
+                    Text("Lumora TV for Apple TV · version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") · early preview")
+                        .font(.system(size: 24)).foregroundStyle(Theme.text2)
+                }
+            }
+            .padding(.horizontal, 90).padding(.vertical, 30)
+        }
+        .sheet(isPresented: $showAdd) { AddPlaylistView() }
+        .alert("Remove “\(confirmRemove?.name ?? "")”?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
+            Button("Remove", role: .destructive) { if let s = confirmRemove { lib.remove(s.id) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(title).font(.system(size: 40, weight: .heavy))
+            content()
+        }
+    }
+
+    private func playlistRow(_ s: Source) -> some View {
+        let isActive = s.id == lib.active?.id
+        return HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    Text(s.name).font(.system(size: 30, weight: .bold))
+                    if isActive { Text("ACTIVE").font(.system(size: 16, weight: .heavy)).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(Theme.accent)).foregroundStyle(Theme.ink) }
+                    if s.remoteId != nil { Text("Managed online").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.accent) }
+                }
+                Text(s.type == .xtream ? "Xtream · \(s.server)" : "M3U · \(s.url)").font(.system(size: 22)).foregroundStyle(Theme.text2).lineLimit(1)
+                Text("\(s.liveCount ?? 0) channels" + (s.hiddenLive.isEmpty ? "" : " · \(s.hiddenLive.count) categories hidden online"))
+                    .font(.system(size: 22)).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            if !isActive { Button("Use") { lib.setActive(s.id) }.buttonStyle(PillStyle(primary: true)) }
+            Button("Refresh") { Task { do { try await lib.refresh(s); lib.show("\(s.name) updated") } catch { lib.show(error.localizedDescription) } } }.buttonStyle(PillStyle())
+            if s.remoteId == nil { Button("Remove") { confirmRemove = s }.buttonStyle(PillStyle()) }
+        }
+        .padding(26)
+        .background(RoundedRectangle(cornerRadius: 24).fill(Theme.card))
+    }
+}

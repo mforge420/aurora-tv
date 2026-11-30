@@ -1,0 +1,30 @@
+# Lumora TV for Apple TV — generate the Xcode project with:  brew install xcodegen && xcodegen
+name: LumoraTV
+options:
+  bundleIdPrefix: app.lumoratv
+  deploymentTarget:
+    tvOS: "17.0"
+targets:
+  LumoraTV:
+    type: application
+    platform: tvOS
+    sources: [Sources]
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lumoratv.tv
+        PRODUCT_NAME: LumoraTV
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "3"
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Lumora TV
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIUserInterfaceStyle: Dark
+        UIRequiredDeviceCapabilities: [arm64]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true

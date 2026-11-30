@@ -1,0 +1,79 @@
+# Builds the Apple TV app, runs it in the tvOS simulator against a test provider and
+# publishes the build log + screenshots to the `ci-tvos` branch.
+name: tvOS
+on:
+  push:
+    branches: [main]
+    paths: ['tvos/**', '.github/workflows/tvos.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tvos
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: tvos
+        run: xcodegen generate
+      - name: Pick an Apple TV simulator
+        id: sim
+        run: |
+          mkdir -p out
+          xcodebuild -version | tee out/xcode.txt
+          xcrun simctl list runtimes >> out/xcode.txt
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(k,x) for k,v in d.items() if 'tvOS' in k for x in v if 'Apple TV 4K' in x['name']]
+          c.sort(key=lambda t:t[0])
+          print(c[-1][1]['udid'] if c else '')")
+          if [ -z "$UDID" ]; then
+            RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='tvOS' and x['isAvailable']]; print(r[-1]['identifier'] if r else '')")
+            UDID=$(xcrun simctl create "Apple TV 4K" "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K" "$RT")
+          fi
+          echo "udid=$UDID" >> $GITHUB_OUTPUT
+          echo "simulator: $UDID" >> out/xcode.txt
+      - name: Build
+        working-directory: tvos
+        run: |
+          set -o pipefail
+          xcodebuild -project LumoraTV.xcodeproj -scheme LumoraTV -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > ../out/build-full.log 2>&1 || true
+          grep -E "error:|warning:" ../out/build-full.log | grep -v "^ld: warning" | sort -u > ../out/build-issues.txt || true
+          tail -60 ../out/build-full.log > ../out/build-tail.txt
+          grep -q "BUILD SUCCEEDED" ../out/build-full.log && echo ok > ../out/BUILD_OK || echo failed > ../out/BUILD_FAILED
+      - name: Run in simulator and take screenshots
+        if: ${{ hashFiles('out/BUILD_OK') != '' }}
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          node tvos/ci/mock-provider.js > out/mock.log 2>&1 &
+          xcrun simctl boot $UDID || true
+          xcrun simctl bootstatus $UDID -b
+          APP=$(find tvos/build/Build/Products -maxdepth 2 -name LumoraTV.app | head -1)
+          shot() { xcrun simctl io $UDID screenshot "out/$1.png" || true; }
+          run() { xcrun simctl terminate $UDID app.lumoratv.tv 2>/dev/null || true; xcrun simctl launch --stdout=out/app-$1.log --stderr=out/app-$1.err $UDID app.lumoratv.tv "${@:3}" || true; sleep $2; shot $1; }
+          xcrun simctl install $UDID "$APP"
+          run 1-welcome 20
+          run 2-live 35 -demoServer http://127.0.0.1:9191
+          run 3-player 30 -screen player
+          run 4-settings 20 -screen settings
+          xcrun simctl spawn $UDID log show --last 3m --predicate 'process == "LumoraTV"' --style compact > out/device.log 2>/dev/null || true
+          tail -c 200000 out/device.log > out/device-tail.log; rm -f out/device.log
+      - name: Publish results to the ci-tvos branch
+        if: always()
+        run: |
+          echo "${{ github.sha }}" > out/COMMIT
+          rm -f out/build-full.log
+          cd out
+          git init -q -b ci-tvos
+          git config user.name "Lumora CI"; git config user.email "noreply@github.com"
+          git add -A && git commit -q -m "tvOS CI for ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-tvos

@@ -1,0 +1,224 @@
+import Foundation
+import SwiftUI
+
+/// Playlists, the active playlist's channels and groups, favourites and recents.
+@MainActor
+final class Library: ObservableObject {
+    static let shared = Library()
+    static let favGroup = "★ Favorites"
+    static let recentGroup = "⟲ Recently watched"
+    static let allGroup = "All channels"
+
+    @Published var sources: [Source] = []
+    @Published private(set) var activeId: String?
+    @Published private(set) var channels: [Channel] = []
+    @Published private(set) var groups: [GroupInfo] = []
+    @Published private(set) var version = 0          // bumps whenever the lists change
+    @Published var ready = false
+    @Published var loading: String?
+    @Published var toast: String?
+    @Published private(set) var favs: Set<String> = []
+    @Published private(set) var recents: [String] = []
+
+    private var catalogs: [String: Catalog] = [:]
+    private var byGroup: [String: [Channel]] = [:]
+    private(set) var byId: [String: Channel] = [:]
+    private var epgCache: [String: (Date, [Programme])] = [:]
+    private var started = false
+    private let defaults = UserDefaults.standard
+
+    var active: Source? { sources.first { $0.id == activeId } ?? sources.first }
+
+    static func newId() -> String { String(UUID().uuidString.prefix(12)).lowercased() }
+
+    // MARK: startup
+    func start() async {
+        guard !started else { return }
+        started = true
+        if let d = defaults.data(forKey: "sources"), let s = try? JSONDecoder().decode([Source].self, from: d) { sources = s }
+        activeId = defaults.string(forKey: "activeSource")
+        favs = Set(defaults.stringArray(forKey: "favs") ?? [])
+        recents = defaults.stringArray(forKey: "recents") ?? []
+        // test hook for the simulator (CI): -demoServer http://127.0.0.1:9191
+        if sources.isEmpty, let demo = defaults.string(forKey: "demoServer"), !demo.isEmpty {
+            try? await add(Source(id: Self.newId(), name: "Demo provider", type: .xtream, server: demo, user: "demo", pass: "demo"), activate: true)
+        }
+        await loadActive()
+        ready = true
+    }
+
+    private func loadActive() async {
+        guard let s = active else { rebuild(); return }
+        if catalogs[s.id] == nil, let c = await Self.readCatalog(s.id) { catalogs[s.id] = c }
+        rebuild()
+        if catalogs[s.id] == nil {
+            do { try await refresh(s) } catch { show("Couldn't load \(s.name): \(error.localizedDescription)") }
+        } else if let u = s.updated, Date().timeIntervalSince1970 * 1000 - u > 24 * 3600e3 {
+            Task { try? await self.refresh(s) }   // daily refresh in the background
+        }
+    }
+
+    // MARK: playlists
+    func saveSources() {
+        if let d = try? JSONEncoder().encode(sources) { defaults.set(d, forKey: "sources") }
+    }
+
+    func fetchCatalog(_ s: Source) async throws -> Catalog {
+        let cat: Catalog
+        switch s.type {
+        case .xtream: cat = try await XtreamClient(source: s).loadLive(sourceId: s.id)
+        case .m3u:
+            let text = try await Net.text(s.url)
+            guard text.contains("#EXTINF") else { throw AppError("This doesn't look like an M3U playlist") }
+            cat = await Task.detached { M3U.parse(text, sourceId: s.id) }.value
+        }
+        if cat.channels.isEmpty { throw AppError("No live channels found in this playlist") }
+        return cat
+    }
+
+    func add(_ src: Source, activate: Bool) async throws {
+        var s = src
+        loading = "Loading \(s.name)…"
+        defer { loading = nil }
+        let cat = try await fetchCatalog(s)
+        s.updated = Date().timeIntervalSince1970 * 1000
+        s.liveCount = cat.channels.count
+        catalogs[s.id] = cat
+        await Self.writeCatalog(s.id, cat)
+        sources.append(s)
+        saveSources()
+        if activate || sources.count == 1 { setActive(s.id) } else { rebuild() }
+    }
+
+    func refresh(_ src: Source) async throws {
+        loading = "Updating \(src.name)…"
+        defer { loading = nil }
+        let cat = try await fetchCatalog(src)
+        catalogs[src.id] = cat
+        await Self.writeCatalog(src.id, cat)
+        if let i = sources.firstIndex(where: { $0.id == src.id }) {
+            sources[i].updated = Date().timeIntervalSince1970 * 1000
+            sources[i].liveCount = cat.channels.count
+            saveSources()
+        }
+        if src.id == active?.id { rebuild() }
+    }
+
+    func refreshAll() async {
+        for s in sources { try? await refresh(s) }
+    }
+
+    func update(_ s: Source) {
+        guard let i = sources.firstIndex(where: { $0.id == s.id }) else { return }
+        sources[i] = s
+        saveSources()
+        if s.id == active?.id { rebuild() }
+    }
+
+    func remove(_ id: String) {
+        sources.removeAll { $0.id == id }
+        catalogs[id] = nil
+        saveSources()
+        try? FileManager.default.removeItem(at: Self.catalogURL(id))
+        if activeId == id { activeId = sources.first?.id; defaults.set(activeId, forKey: "activeSource"); Task { await loadActive() } } else { rebuild() }
+    }
+
+    func setActive(_ id: String) {
+        activeId = id
+        defaults.set(id, forKey: "activeSource")
+        epgCache = [:]
+        Task { await loadActive() }
+    }
+
+    // MARK: lists
+    func rebuild() {
+        guard let s = active, let cat = catalogs[s.id] else {
+            channels = []; byGroup = [:]; byId = [:]; groups = []; version += 1; return
+        }
+        let hidden = Set(s.hiddenLive)
+        var list: [Channel] = []
+        list.reserveCapacity(cat.channels.count)
+        var bg: [String: [Channel]] = [:]
+        for c in cat.channels where !hidden.contains(c.group) {
+            list.append(c)
+            bg[c.group, default: []].append(c)
+        }
+        // website order first, then the provider's, then anything else in order of appearance
+        var order: [String] = []
+        var seen = Set<String>()
+        for g in s.orderLive + cat.groupOrder where !seen.contains(g) && bg[g] != nil { seen.insert(g); order.append(g) }
+        for c in list where !seen.contains(c.group) { seen.insert(c.group); order.append(c.group) }
+        channels = list
+        byGroup = bg
+        byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        groups = [GroupInfo(name: Self.favGroup, count: list.filter { favs.contains($0.id) }.count),
+                  GroupInfo(name: Self.recentGroup, count: recents.filter { byId[$0] != nil }.count),
+                  GroupInfo(name: Self.allGroup, count: list.count)]
+            + order.map { GroupInfo(name: $0, count: bg[$0]?.count ?? 0) }
+        version += 1
+    }
+
+    func channels(in group: String) -> [Channel] {
+        switch group {
+        case Self.favGroup: return channels.filter { favs.contains($0.id) }
+        case Self.recentGroup: return recents.compactMap { byId[$0] }
+        case Self.allGroup: return channels
+        default: return byGroup[group] ?? []
+        }
+    }
+
+    // MARK: favourites / recents
+    func isFav(_ id: String) -> Bool { favs.contains(id) }
+    func toggleFav(_ id: String) {
+        if favs.contains(id) { favs.remove(id) } else { favs.insert(id) }
+        defaults.set(Array(favs), forKey: "favs")
+        rebuild()
+    }
+    func addRecent(_ id: String) {
+        recents = [id] + recents.filter { $0 != id }
+        if recents.count > 40 { recents = Array(recents.prefix(40)) }
+        defaults.set(recents, forKey: "recents")
+    }
+    func removeRecent(_ id: String) {
+        recents.removeAll { $0 == id }
+        defaults.set(recents, forKey: "recents")
+        rebuild()
+    }
+    func clearRecents() {
+        recents = []
+        defaults.set(recents, forKey: "recents")
+        rebuild()
+    }
+
+    // MARK: guide (stage 1: the provider's short EPG for now / next)
+    func programmes(for ch: Channel) async -> [Programme] {
+        if let c = epgCache[ch.id], Date().timeIntervalSince(c.0) < 600 { return c.1 }
+        guard let sid = ch.streamId, let s = sources.first(where: { $0.id == ch.sourceId }), s.type == .xtream else { return [] }
+        let p = (try? await XtreamClient(source: s).shortEPG(streamId: sid)) ?? []
+        epgCache[ch.id] = (Date(), p)
+        return p
+    }
+
+    // MARK: messages
+    func show(_ text: String) {
+        toast = text
+        Task { try? await Task.sleep(for: .seconds(5)); if self.toast == text { self.toast = nil } }
+    }
+
+    // MARK: catalog files (Caches: the system may clear them; they're simply downloaded again)
+    nonisolated static func catalogURL(_ id: String) -> URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("cat-\(id).json")
+    }
+    nonisolated static func readCatalog(_ id: String) async -> Catalog? {
+        await Task.detached(priority: .userInitiated) {
+            guard let d = try? Data(contentsOf: catalogURL(id)) else { return nil }
+            return try? JSONDecoder().decode(Catalog.self, from: d)
+        }.value
+    }
+    nonisolated static func writeCatalog(_ id: String, _ c: Catalog) async {
+        await Task.detached(priority: .utility) {
+            if let d = try? JSONEncoder().encode(c) { try? d.write(to: catalogURL(id), options: .atomic) }
+        }.value
+    }
+}

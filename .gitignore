@@ -10,3 +10,6 @@ portal/node_modules/
 portal/.wrangler/
 src/pages.js
 portal/.dev.vars
+tvos/LumoraTV.xcodeproj/
+tvos/Sources/Info.plist
+tvos/build/
