@@ -241,8 +241,8 @@ struct GuideView: View {
             let top = max(0, min(rowIdx - visibleRows / 2, rows.count - visibleRows))
             let range = top..<min(rows.count, top + visibleRows)
             ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    timeline(chW: chW, ppm: ppm).frame(height: headH)
+                VStack(alignment: .leading, spacing: 0) {
+                    timeline(chW: chW, ppm: ppm).frame(width: geo.size.width, height: headH, alignment: .leading)
                     ForEach(range, id: \.self) { i in
                         GuideRow(channel: rows[i], blocks: blocks(rows[i], viewStart, viewStart.addingTimeInterval(span)),
                                  selected: i == rowIdx, focusedStart: i == rowIdx ? focused?.start : nil,
@@ -262,13 +262,13 @@ struct GuideView: View {
     }
 
     private func timeline(chW: CGFloat, ppm: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
+        ZStack(alignment: .topLeading) {
             Text(dayLabel(focusT)).font(.system(size: 24, weight: .bold)).padding(.horizontal, 22).padding(.vertical, 8)
                 .background(Capsule().fill(Theme.accent.opacity(0.85))).foregroundStyle(Theme.ink)
                 .frame(width: chW, alignment: .center)
             ForEach(0..<5, id: \.self) { k in
                 Text(clock(viewStart.addingTimeInterval(Double(k) * SLOT))).font(.system(size: 26, weight: .bold)).monospacedDigit()
-                    .offset(x: chW + CGFloat(k * 30) * ppm + 12)
+                    .offset(x: chW + CGFloat(k * 30) * ppm + 12, y: 10)
             }
         }
     }
