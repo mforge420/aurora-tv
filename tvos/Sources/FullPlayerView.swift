@@ -9,7 +9,7 @@ struct FullPlayerView: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
     @State private var bannerUntil = Date().addingTimeInterval(6)
-    @State private var pinned = false              // OK keeps the info on screen until OK/Menu
+    @State private var pinned = UserDefaults.standard.string(forKey: "screen") == "player"   // OK keeps the info on screen (pinned in CI screenshots)
     @State private var now = Date()
     @State private var progs: [Programme] = []
     @State private var paused = false
