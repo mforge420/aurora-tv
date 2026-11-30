@@ -53,6 +53,9 @@ jobs:
       - name: Run in simulator and take screenshots
         if: ${{ hashFiles('out/BUILD_OK') != '' }}
         run: |
+          set +e +o pipefail
+          exec > >(tee -a out/step.log) 2>&1
+          set -x
           UDID=${{ steps.sim.outputs.udid }}
           node tvos/ci/mock-provider.js > out/mock.log 2>&1 &
           xcrun simctl boot $UDID || true
