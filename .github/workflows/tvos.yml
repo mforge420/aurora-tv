@@ -96,7 +96,13 @@ jobs:
           run 14-movies-rated 25 -screen movies
           xcrun simctl terminate $UDID app.lumoratv.tv >/dev/null 2>&1 || true
           sleep 12; shot 15-home-after
-          xcrun simctl spawn $UDID log show --last 3m --predicate 'eventMessage CONTAINS[c] "top-shelf" OR eventMessage CONTAINS[c] "TopShelf" OR process == "LumoraTopShelf"' --style compact > out/topshelf-log.txt 2>/dev/null || true
+          # highlight Lumora (2nd icon) on the Home Screen with the arrow keys, then look at the Top Shelf
+          open -a Simulator || true; sleep 5
+          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 124' > out/keys.txt 2>&1 || echo "osascript failed $?" >> out/keys.txt
+          sleep 15; shot 16-topshelf
+          osascript -e 'tell application "System Events" to key code 123' -e 'delay 1' -e 'tell application "System Events" to key code 124' >> out/keys.txt 2>&1 || true
+          sleep 15; shot 17-topshelf
+          xcrun simctl spawn $UDID log show --last 3m --predicate 'eventMessage CONTAINS[c] "topshelf" OR eventMessage CONTAINS[c] "top-shelf" OR eventMessage CONTAINS[c] "TopShelf" OR process == "LumoraTopShelf"' --style compact > out/topshelf-log.txt 2>/dev/null || true
           tail -c 60000 out/topshelf-log.txt > out/topshelf-log-tail.txt; rm -f out/topshelf-log.txt
           xcrun simctl spawn $UDID log show --last 4m --predicate 'process == "LumoraTV" OR eventMessage CONTAINS[c] "lumoratv"' --style compact > out/device.log 2>/dev/null || true
           mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/LumoraTV* out/crashes/ 2>/dev/null || true
