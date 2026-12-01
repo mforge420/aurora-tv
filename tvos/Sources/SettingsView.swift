@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var showAdd = false
     @State private var confirmRemove: Source?
     @ObservedObject private var shelf = TopShelf.shared
+    @ObservedObject private var reminders = Reminders.shared
 
     var body: some View {
         ScrollView {
@@ -31,6 +32,27 @@ struct SettingsView: View {
                         Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channel\(lib.recents.count == 1 ? "" : "s") in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)
                         Button("Clear") { lib.clearRecents() }.buttonStyle(PillStyle()).disabled(lib.recents.isEmpty)
                     }
+                }
+                section("Reminders") {
+                    if reminders.list.isEmpty {
+                        Text("No reminders. In the TV guide, select a later programme and press OK to set one.").font(.system(size: 26)).foregroundStyle(Theme.text2)
+                    } else {
+                        ForEach(reminders.list) { r in
+                            HStack(spacing: 24) {
+                                Image(systemName: "bell.fill").foregroundStyle(Theme.accent)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(r.title).font(.system(size: 28, weight: .bold)).lineLimit(1)
+                                    Text("\(r.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(clock(r.start)) · \(r.channelName)")
+                                        .font(.system(size: 22)).foregroundStyle(Theme.text2)
+                                }
+                                Spacer()
+                                Button("Remove") { reminders.remove(r) }.buttonStyle(PillStyle())
+                            }
+                            .padding(20)
+                            .background(RoundedRectangle(cornerRadius: 20).fill(Theme.card))
+                        }
+                    }
+                    Text("Reminders pop up a minute before the start while Lumora is open.").font(.system(size: 22)).foregroundStyle(Theme.muted)
                 }
                 section("Top Shelf") {
                     Text("Continue watching, Recently added movies and New series above the Lumora icon on the Home Screen (keep Lumora in the top row).")

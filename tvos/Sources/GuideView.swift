@@ -21,6 +21,7 @@ struct GuideView: View {
     @EnvironmentObject var lib: Library
     @EnvironmentObject var pc: PlayerController
     @EnvironmentObject var epg: EPGStore
+    @ObservedObject private var reminders = Reminders.shared
     @State private var group = UserDefaults.standard.string(forKey: "liveGroup") ?? Library.allGroup
     @State private var rows: [Channel] = []
     @State private var rowIdx = 0
@@ -174,7 +175,8 @@ struct GuideView: View {
         if b.isLive() || b.placeholder || b.stop <= Date() {
             if pc.current?.id == ch.id && pc.error == nil { showFull = true } else { pc.play(ch, in: rows) }
         } else {
-            lib.show("\(b.title) starts at \(clock(b.start)) · reminders are coming in a later update")
+            let set = reminders.toggle(ch, title: b.title, start: b.start)
+            lib.show(set ? "🔔 Reminder set: \(b.title) · \(dayLabel(b.start)) \(clock(b.start)) on \(ch.name)" : "Reminder removed: \(b.title)")
         }
     }
 
@@ -197,7 +199,11 @@ struct GuideView: View {
                     .buttonStyle(PillStyle())
                 }
                 if let b = focused {
-                    Text(b.title).font(.system(size: 46, weight: .heavy)).lineLimit(2)
+                    HStack(spacing: 16) {
+                        if let ch = channel, reminders.has(ch.id, b.start) { Image(systemName: "bell.fill").foregroundStyle(Theme.accent) }
+                        Text(b.title).lineLimit(2)
+                    }
+                    .font(.system(size: 46, weight: .heavy))
                     HStack(spacing: 18) {
                         Text("\(clock(b.start)) – \(clock(b.stop))").font(.system(size: 30, weight: .bold)).monospacedDigit()
                         Text(b.isLive() ? left(b.stop) : dayLabel(b.start)).font(.system(size: 26)).foregroundStyle(Theme.text2)
@@ -209,7 +215,7 @@ struct GuideView: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 18) {
-                    Text("OK preview / fullscreen · ◀▶ programmes · ◀ on now: groups · Menu: back to now")
+                    Text("OK preview / fullscreen · OK on a later programme: 🔔 reminder · ◀ on now: groups · Menu: now")
                         .font(.system(size: 18)).foregroundStyle(Theme.muted)
                     Spacer()
                     if let s = epg.status { HStack(spacing: 10) { ProgressView(); Text(s) }.font(.system(size: 18)) }
@@ -313,7 +319,7 @@ private struct GuideRow: View {
                     let x = max(0, CGFloat(b.start.timeIntervalSince(viewStart) / 60) * ppm)
                     let x2 = min(gridW, CGFloat(b.stop.timeIntervalSince(viewStart) / 60) * ppm)
                     GuideBlockView(block: b, label: i == firstWide ? channel.name : nil, focused: focusedStart == b.start,
-                                   hasFocus: hasFocus, tiny: x2 - x < 44)
+                                   hasFocus: hasFocus, tiny: x2 - x < 44, reminded: !b.placeholder && Reminders.shared.has(channel.id, b.start))
                         .frame(width: max(0, x2 - x - 6), height: rowH - 8)
                         .offset(x: x + 3, y: 4)
                 }
@@ -338,6 +344,7 @@ private struct GuideBlockView: View {
     let focused: Bool
     let hasFocus: Bool
     let tiny: Bool
+    var reminded = false
 
     var body: some View {
         let on = focused && hasFocus
@@ -349,7 +356,10 @@ private struct GuideBlockView: View {
                     if let l = label {
                         Text(l.uppercased()).font(.system(size: 15, weight: .heavy)).foregroundStyle(on ? Theme.ink.opacity(0.75) : Theme.accent).lineLimit(1)
                     }
-                    Text(block.title).font(.system(size: 23, weight: block.placeholder ? .medium : .semibold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if reminded { Image(systemName: "bell.fill").font(.system(size: 18)).foregroundStyle(on ? Theme.ink : Theme.accent) }
+                        Text(block.title).font(.system(size: 23, weight: block.placeholder ? .medium : .semibold)).lineLimit(1)
+                    }
                     Text("\(clock(block.start)) – \(clock(block.stop))").font(.system(size: 17)).monospacedDigit().opacity(0.75)
                 }
                 .padding(.horizontal, 14)

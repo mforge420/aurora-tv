@@ -26,6 +26,7 @@ struct RootView: View {
     @EnvironmentObject var portal: Portal
     @EnvironmentObject var pc: PlayerController
     @EnvironmentObject var vod: VODLibrary
+    @ObservedObject private var reminders = Reminders.shared
     @State private var tab = 0
     @State private var link: URL?              // lumoratv:// link from the Top Shelf, handled once the app is ready
     @State private var showLive = false
@@ -58,6 +59,18 @@ struct RootView: View {
             .animation(.easeOut(duration: 0.2), value: lib.toast)
         }
         .onOpenURL { link = $0; openLink() }
+        .reminderAlert()
+        .onChange(of: reminders.openLive) { _, o in
+            guard o else { return }
+            reminders.openLive = false
+            // a movie may be closing first
+            let pending = reminders.pendingChannel
+            Task {
+                try? await Task.sleep(for: .milliseconds(pending != nil ? 1000 : 100))
+                if let p = pending { reminders.pendingChannel = nil; pc.play(p.0, in: p.1) }
+                vodItem = nil; tab = 0; showLive = true
+            }
+        }
         .fullScreenCover(isPresented: $showLive) { FullPlayerView() }
         .fullScreenCover(isPresented: Binding(get: { vodItem != nil }, set: { if !$0 { vodItem = nil } })) {
             if let it = vodItem { VODPlayerView(items: [it], index: 0, fromStart: false) }

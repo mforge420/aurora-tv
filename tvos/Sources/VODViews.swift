@@ -408,6 +408,7 @@ struct VODPlayerView: View {
     @State private var lastSave = Date()
     @StateObject private var trackMenu = TrackMenu()
     @State private var tracksApplied = false
+    @ObservedObject private var reminders = Reminders.shared
 
     init(items: [PlayItem], index: Int, fromStart: Bool) {
         self.items = items
@@ -437,6 +438,8 @@ struct VODPlayerView: View {
         }
         .animation(.easeOut(duration: 0.25), value: showOverlay)
         .onAppear { startItem(fromStart: fromStart) }
+        .reminderAlert()
+        .onChange(of: reminders.closeVOD) { _, c in if c { reminders.closeVOD = false; dismiss() } }
         .onDisappear { save(); pc.stop() }
         .task {
             while !Task.isCancelled {

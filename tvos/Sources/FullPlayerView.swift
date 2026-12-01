@@ -61,8 +61,9 @@ struct FullPlayerView: View {
             progs = []
             if let ch = pc.current { progs = await lib.programmes(for: ch) }
         }
-        .onAppear { pc.fps.start() }
-        .onDisappear { pc.fps.stop(); if paused { pc.setPaused(false) } }
+        .onAppear { pc.fps.start(); Reminders.shared.liveVisible = true }
+        .onDisappear { pc.fps.stop(); if paused { pc.setPaused(false) }; Reminders.shared.liveVisible = false }
+        .reminderAlert()
     }
 
     private func flash() { bannerUntil = Date().addingTimeInterval(6); now = Date() }
