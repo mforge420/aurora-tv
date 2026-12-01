@@ -25,7 +25,7 @@ final class PlayerController: ObservableObject {
 
     private var statusObs: NSKeyValueObservation?
     private var watchdog: Task<Void, Never>?
-    private var vlc: VLCMediaPlayer?
+    private(set) var vlc: VLCMediaPlayer?
     private let vlcEvents = VLCEvents()
     private var surfaces: [WeakSurface] = []
     private var vlcChannels: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "vlcChannels") ?? [])

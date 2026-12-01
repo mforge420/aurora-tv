@@ -15,6 +15,7 @@ struct FullPlayerView: View {
     @State private var paused = false
     @State private var recentsOpen = false
     @State private var recentSel = 0
+    @StateObject private var trackMenu = TrackMenu()
 
     private var recentList: [Channel] { lib.channels(in: Library.recentGroup) }
 
@@ -35,7 +36,10 @@ struct FullPlayerView: View {
                     .background(Capsule().fill(Color.black.opacity(0.6)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
             }
-            if recentsOpen {
+            if trackMenu.open {
+                TrackPanel(audio: trackMenu.audio, subs: trackMenu.subs, audioSel: trackMenu.audioSel, subSel: trackMenu.subSel, column: trackMenu.column, row: trackMenu.row)
+                    .transition(.opacity)
+            } else if recentsOpen {
                 RecentsRow(channels: recentList, selected: recentSel, current: pc.current?.id)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if showBanner, let ch = pc.current {
@@ -64,6 +68,7 @@ struct FullPlayerView: View {
     private func flash() { bannerUntil = Date().addingTimeInterval(6); now = Date() }
 
     private func handle(_ type: UIPress.PressType) -> Bool {
+        if trackMenu.open { return trackMenu.handle(type, pc) }
         if recentsOpen { return handleRecents(type) }
         switch type {
         case .upArrow: pc.zap(-1); paused = false; flash()
@@ -75,7 +80,8 @@ struct FullPlayerView: View {
             recentSel = list.first?.id == pc.current?.id && list.count > 1 ? 1 : 0
             recentsOpen = true
         case .select:
-            if showBanner { pinned = false; bannerUntil = Date() } else { pinned = true }
+            // OK shows the info; OK again opens audio & subtitles
+            if showBanner { Task { await trackMenu.show(pc) } } else { pinned = true }
             now = Date()
         case .playPause:
             paused.toggle()
@@ -210,7 +216,7 @@ struct InfoBanner: View {
             Spacer(minLength: 10)
             VStack(alignment: .trailing, spacing: 10) {
                 Text(clock(now)).font(.system(size: 46, weight: .bold)).monospacedDigit()
-                Text("▲▼ channels · ◀▶ recent · OK info").font(.system(size: 19)).foregroundStyle(Theme.muted)
+                Text("▲▼ channels · ◀▶ recent · OK info · OK twice: audio & subtitles").font(.system(size: 19)).foregroundStyle(Theme.muted)
                 Text("Play/Pause · Menu back").font(.system(size: 19)).foregroundStyle(Theme.muted)
             }
         }

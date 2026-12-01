@@ -406,6 +406,8 @@ struct VODPlayerView: View {
     @State private var pos: Double = 0
     @State private var dur: Double = 0
     @State private var lastSave = Date()
+    @StateObject private var trackMenu = TrackMenu()
+    @State private var tracksApplied = false
 
     init(items: [PlayItem], index: Int, fromStart: Bool) {
         self.items = items
@@ -426,7 +428,11 @@ struct VODPlayerView: View {
                     .background(RoundedRectangle(cornerRadius: 24).fill(Color.black.opacity(0.75)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if showOverlay { overlay.transition(.opacity) }
+            if showOverlay && !trackMenu.open { overlay.transition(.opacity) }
+            if trackMenu.open {
+                TrackPanel(audio: trackMenu.audio, subs: trackMenu.subs, audioSel: trackMenu.audioSel, subSel: trackMenu.subSel, column: trackMenu.column, row: trackMenu.row)
+                    .transition(.opacity)
+            }
             RemoteInput(onPress: handle, onFocus: { _ in }, allowLeave: { _ in false }).ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.25), value: showOverlay)
@@ -436,6 +442,7 @@ struct VODPlayerView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 now = Date(); pos = pc.position; dur = pc.duration
+                if !tracksApplied, pos > 1 { let ok = await pc.applyPreferredTracks(); tracksApplied = ok || pos > 20 }   // languages chosen last time
                 if now.timeIntervalSince(lastSave) > 10 { save() }
             }
         }
@@ -444,6 +451,7 @@ struct VODPlayerView: View {
     private func startItem(fromStart: Bool) {
         let at = fromStart ? 0 : vod.resumePosition(item.id)
         pc.onEnded = { finished() }
+        tracksApplied = false
         pc.playVOD(id: item.id, url: item.url, at: at)
         TopShelf.shared.note(item)
         paused = false
@@ -483,11 +491,13 @@ struct VODPlayerView: View {
     }
 
     private func handle(_ type: UIPress.PressType) -> Bool {
+        if trackMenu.open { return trackMenu.handle(type, pc) }
         switch type {
+        case .downArrow: Task { await trackMenu.show(pc) }
         case .select, .playPause: togglePause()
         case .leftArrow: pc.seek(by: -10); flash()
         case .rightArrow: pc.seek(by: 10); flash()
-        case .upArrow, .downArrow: flash()
+        case .upArrow: flash()
         case .menu:
             if showOverlay && !paused { overlayUntil = Date(); now = Date() } else { save(); dismiss() }
         default: return false
@@ -512,7 +522,7 @@ struct VODPlayerView: View {
                 Text(timeText(pos)).monospacedDigit()
                 if paused { Label("Paused", systemImage: "pause.fill").padding(.leading, 20) }
                 Spacer()
-                Text("OK pause · ◀▶ 10 s · Menu back").foregroundStyle(Theme.muted)
+                Text("OK pause · ◀▶ 10 s · ▼ audio & subtitles · Menu back").foregroundStyle(Theme.muted)
                 Spacer()
                 Text(dur > 0 ? "-" + timeText(max(0, dur - pos)) : "").monospacedDigit()
             }
