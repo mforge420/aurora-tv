@@ -213,6 +213,7 @@ final class VODLibrary: ObservableObject {
         resume[id] = [position, duration, Date().timeIntervalSince1970]
         d.set(resume, forKey: "vod.resume")
         if let s = seriesId { noteSeries(s) }
+        TopShelf.shared.publish()
     }
     func noteSeries(_ sid: String) {
         recentSeries = [sid] + recentSeries.filter { $0 != sid }
@@ -224,6 +225,7 @@ final class VODLibrary: ObservableObject {
         d.set(Array(watched), forKey: "vod.watched")
         d.set(resume, forKey: "vod.resume")
         version += 1
+        TopShelf.shared.publish()
     }
 
     // MARK: cache files

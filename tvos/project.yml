@@ -15,6 +15,7 @@ targets:
     sources: [Sources]
     dependencies:
       - package: VLCKitSPM
+      - target: LumoraTopShelf
     scheme: {}
     configFiles:
       Debug: Config.xcconfig
@@ -23,8 +24,8 @@ targets:
       base:
         PRODUCT_NAME: LumoraTV
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
-        MARKETING_VERSION: "0.7.2"
-        CURRENT_PROJECT_VERSION: "13"
+        MARKETING_VERSION: "0.8.0"
+        CURRENT_PROJECT_VERSION: "14"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "3"
     info:
@@ -37,3 +38,41 @@ targets:
         UIRequiredDeviceCapabilities: [arm64]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        LumoraAppGroup: $(LUMORA_GROUP)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.lumoratv.tv.links
+            CFBundleURLSchemes: [lumoratv]
+    entitlements:
+      path: Sources/LumoraTV.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LUMORA_GROUP)]
+  LumoraTopShelf:
+    type: tv-app-extension
+    platform: tvOS
+    sources: [TopShelf]
+    configFiles:
+      Debug: TopShelf.xcconfig
+      Release: TopShelf.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: LumoraTopShelf
+        MARKETING_VERSION: "0.8.0"
+        CURRENT_PROJECT_VERSION: "14"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "3"
+    info:
+      path: TopShelf/Info.plist
+      properties:
+        CFBundleDisplayName: Lumora TV Top Shelf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LumoraAppGroup: $(LUMORA_GROUP)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.tv-top-shelf
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
+    entitlements:
+      path: TopShelf/TopShelf.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LUMORA_GROUP)]

@@ -24,7 +24,11 @@ struct LumoraApp: App {
 struct RootView: View {
     @EnvironmentObject var lib: Library
     @EnvironmentObject var portal: Portal
+    @EnvironmentObject var pc: PlayerController
     @State private var tab = 0
+    @State private var link: URL?              // lumoratv:// link from the Top Shelf, handled once the app is ready
+    @State private var showLive = false
+    @State private var vodItem: PlayItem?
 
     var body: some View {
         ZStack {
@@ -52,9 +56,16 @@ struct RootView: View {
             .padding(.bottom, 50)
             .animation(.easeOut(duration: 0.2), value: lib.toast)
         }
+        .onOpenURL { link = $0; openLink() }
+        .fullScreenCover(isPresented: $showLive) { FullPlayerView() }
+        .fullScreenCover(isPresented: Binding(get: { vodItem != nil }, set: { if !$0 { vodItem = nil } })) {
+            if let it = vodItem { VODPlayerView(items: [it], index: 0, fromStart: false) }
+        }
         .task {
             await lib.start()
             portal.start()
+            openLink()
+            TopShelf.shared.publish()
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
             case "sports": tab = 2
@@ -64,6 +75,29 @@ struct RootView: View {
             case "settings": tab = 6
             default: break
             }
+        }
+    }
+}
+
+extension RootView {
+    /// lumoratv://channel?id=… plays a channel; lumoratv://play?id=… resumes a movie / episode
+    @MainActor func openLink() {
+        guard lib.ready, let u = link, let c = URLComponents(url: u, resolvingAgainstBaseURL: false),
+              let id = c.queryItems?.first(where: { $0.name == "id" })?.value else { return }
+        link = nil
+        switch u.host {
+        case "channel":
+            let all = lib.channels(in: Library.allGroup)
+            guard let ch = all.first(where: { $0.id == id }) else { lib.show("That channel isn't in the current playlist"); return }
+            vodItem = nil
+            tab = 0
+            pc.play(ch, in: all)
+            showLive = true
+        case "play":
+            guard let it = TopShelf.shared.item(id) else { return }
+            showLive = false
+            vodItem = it
+        default: break
         }
     }
 }

@@ -1,0 +1,3 @@
+// Top Shelf extension: same team as the app, bundle id inside the app's
+#include "Config.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = $(LUMORA_APP_ID).topshelf

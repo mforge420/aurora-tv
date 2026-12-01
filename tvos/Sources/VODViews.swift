@@ -208,12 +208,13 @@ private struct Backdrop: View {
 }
 
 /// What the player needs for one movie / episode
-struct PlayItem: Hashable {
+struct PlayItem: Hashable, Codable {
     var id: String
     var title: String
     var subtitle: String
     var url: String
     var seriesId: String?
+    var image: String? = nil      // poster for the Top Shelf
 }
 
 struct MovieDetailView: View {
@@ -266,7 +267,7 @@ struct MovieDetailView: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
     private func start(fromStart: Bool) {
-        play = (PlayItem(id: movie.id, title: movie.name, subtitle: info.year ?? movie.year ?? "", url: movie.url, seriesId: nil), fromStart)
+        play = (PlayItem(id: movie.id, title: movie.name, subtitle: info.year ?? movie.year ?? "", url: movie.url, seriesId: nil, image: movie.poster), fromStart)
     }
 }
 
@@ -340,7 +341,7 @@ struct SeriesDetailView: View {
     }
 
     private var playItems: [PlayItem] {
-        info.episodes.map { PlayItem(id: $0.id, title: series.name, subtitle: "S\($0.season) E\($0.number) · \($0.title)", url: $0.url, seriesId: series.id) }
+        info.episodes.map { PlayItem(id: $0.id, title: series.name, subtitle: "S\($0.season) E\($0.number) · \($0.title)", url: $0.url, seriesId: series.id, image: series.poster) }
     }
     private func start(_ e: Episode, fromStart: Bool) {
         guard let i = info.episodes.firstIndex(of: e) else { return }
@@ -431,6 +432,7 @@ struct VODPlayerView: View {
         let at = fromStart ? 0 : vod.resumePosition(item.id)
         pc.onEnded = { finished() }
         pc.playVOD(id: item.id, url: item.url, at: at)
+        TopShelf.shared.note(item)
         paused = false
         flash()
     }

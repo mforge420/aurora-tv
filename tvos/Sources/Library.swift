@@ -186,15 +186,18 @@ final class Library: ObservableObject {
         recents = [id] + recents.filter { $0 != id }
         if recents.count > 40 { recents = Array(recents.prefix(40)) }
         defaults.set(recents, forKey: "recents")
+        TopShelf.shared.publish()
     }
     func removeRecent(_ id: String) {
         recents.removeAll { $0 == id }
         defaults.set(recents, forKey: "recents")
+        TopShelf.shared.publish()
         rebuild()
     }
     func clearRecents() {
         recents = []
         defaults.set(recents, forKey: "recents")
+        TopShelf.shared.publish()
         rebuild()
     }
 

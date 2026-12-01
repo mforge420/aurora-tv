@@ -1,6 +1,9 @@
 // Shared build settings. Your own signing settings go in Team.xcconfig (not in git):
 //   DEVELOPMENT_TEAM = <your team id>
-//   PRODUCT_BUNDLE_IDENTIFIER = <your app id, if you changed it>
-PRODUCT_BUNDLE_IDENTIFIER = app.lumoratv.tv
+//   LUMORA_APP_ID = <your app id, if you changed it>
+LUMORA_APP_ID = app.lumoratv.tv
 CODE_SIGN_STYLE = Automatic
 #include? "Team.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = $(LUMORA_APP_ID)
+// shared container for the Top Shelf extension
+LUMORA_GROUP = group.$(LUMORA_APP_ID)
