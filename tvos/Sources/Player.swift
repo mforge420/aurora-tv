@@ -169,7 +169,13 @@ final class PlayerController: ObservableObject {
         return t.isFinite ? t : 0
     }
     var duration: Double {
-        if engine == .vlc { return Double(vlc?.media?.length.intValue ?? 0) / 1000 }
+        if engine == .vlc {
+            let len = Double(vlc?.media?.length.intValue ?? 0) / 1000
+            if len > 0 { return len }
+            // some streams don't report a length: time played + time remaining
+            if let v = vlc { let rem = (v.remainingTime as VLCTime?)?.intValue ?? 0; if rem != 0 { return (Double(v.time.intValue) + Double(abs(rem))) / 1000 } }
+            return 0
+        }
         let d = player.currentItem?.duration.seconds ?? 0
         return d.isFinite ? d : 0
     }

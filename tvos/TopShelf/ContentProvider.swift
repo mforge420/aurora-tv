@@ -1,12 +1,12 @@
 import TVServices
 
-/// Top Shelf for Lumora TV: "Continue watching" posters and "Recent channels", from the file the
-/// app writes into the shared App Group container. Nothing there yet → the static Top Shelf image.
+/// Top Shelf for Lumora TV: poster rows (Continue watching, Recently added movies, New series) from
+/// the file the app writes into the shared App Group container.
 final class ContentProvider: TVTopShelfContentProvider {
     struct TopShelfData: Codable {
-        struct Item: Codable { var id: String; var title: String; var subtitle: String?; var image: String?; var progress: Double?; var link: String }
-        var continueWatching: [Item]
-        var channels: [Item]
+        struct Item: Codable { var id: String; var title: String; var image: String?; var progress: Double?; var link: String }
+        struct Section: Codable { var title: String; var items: [Item] }
+        var sections: [Section]
     }
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
@@ -29,39 +29,34 @@ final class ContentProvider: TVTopShelfContentProvider {
             completionHandler(TVTopShelfSectionedContent(sections: [c]))
         }
         guard let url = dir?.appendingPathComponent("topshelf.json") else { return problem("Top Shelf can't reach Lumora's storage (App Group)") }
-        guard let raw = try? Data(contentsOf: url) else { note("no file from the app yet"); return problem("Open Lumora and watch a channel to fill the Top Shelf") }
-        guard let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { note("couldn't read the app's file"); return problem("Top Shelf couldn't read Lumora's list") }
-
-        func make(_ e: TopShelfData.Item, shape: TVTopShelfSectionedItem.ImageShape) -> TVTopShelfSectionedItem? {
-            guard let link = URL(string: e.link) else { return nil }
-            let it = TVTopShelfSectionedItem(identifier: e.id)
-            it.title = [e.title, e.subtitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            it.imageShape = shape
-            if let s = e.image, let u = URL(string: s) {
-                it.setImageURL(u, for: .screenScale1x)
-                it.setImageURL(u, for: .screenScale2x)
-            }
-            if let p = e.progress { it.playbackProgress = min(1, max(0, p)) }
-            it.displayAction = TVTopShelfAction(url: link)
-            it.playAction = TVTopShelfAction(url: link)
-            return it
-        }
+        guard let raw = try? Data(contentsOf: url) else { note("no file from the app yet"); return problem("Open Lumora → Movies to fill the Top Shelf") }
+        guard let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { note("couldn't read the app's file"); return problem("Open Lumora → Movies to fill the Top Shelf") }
 
         var sections: [TVTopShelfItemCollection<TVTopShelfSectionedItem>] = []
-        let cont = data.continueWatching.compactMap { make($0, shape: .poster) }
-        if !cont.isEmpty {
-            let c = TVTopShelfItemCollection(items: cont)
-            c.title = "Continue watching"
+        var counts: [String] = []
+        for sec in data.sections {
+            let items: [TVTopShelfSectionedItem] = sec.items.compactMap { e in
+                guard let link = URL(string: e.link) else { return nil }
+                let it = TVTopShelfSectionedItem(identifier: sec.title + "|" + e.id)
+                it.title = e.title
+                it.imageShape = .poster
+                if let s = e.image, let u = URL(string: s) {
+                    it.setImageURL(u, for: .screenScale1x)
+                    it.setImageURL(u, for: .screenScale2x)
+                }
+                if let p = e.progress { it.playbackProgress = min(1, max(0, p)) }
+                it.displayAction = TVTopShelfAction(url: link)
+                it.playAction = TVTopShelfAction(url: link)
+                return it
+            }
+            guard !items.isEmpty else { continue }
+            let c = TVTopShelfItemCollection(items: items)
+            c.title = sec.title
             sections.append(c)
+            counts.append("\(items.count) \(sec.title.lowercased())")
         }
-        let chans = data.channels.compactMap { make($0, shape: .hdtv) }
-        if !chans.isEmpty {
-            let c = TVTopShelfItemCollection(items: chans)
-            c.title = "Recent channels"
-            sections.append(c)
-        }
-        note("showed \(cont.count) continue + \(chans.count) channels")
-        if sections.isEmpty { return problem("Open Lumora and watch a channel to fill the Top Shelf") }
+        note(counts.isEmpty ? "nothing to show" : "showed " + counts.joined(separator: " + "))
+        if sections.isEmpty { return problem("Open Lumora → Movies to fill the Top Shelf") }
         completionHandler(TVTopShelfSectionedContent(sections: sections))
     }
 }

@@ -33,7 +33,7 @@ struct SettingsView: View {
                     }
                 }
                 section("Top Shelf") {
-                    Text("Continue watching and Recent channels above the Lumora icon on the Home Screen (keep Lumora in the top row).")
+                    Text("Continue watching, Recently added movies and New series above the Lumora icon on the Home Screen (keep Lumora in the top row).")
                         .font(.system(size: 26)).foregroundStyle(Theme.text2)
                     Text(shelf.diagnosis).font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(TopShelf.fileURL == nil ? Color.orange : Theme.accent)

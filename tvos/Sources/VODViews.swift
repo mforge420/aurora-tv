@@ -42,15 +42,28 @@ struct VODBrowser: View {
         .task(id: lib.active?.id) {
             await vod.ensureLoaded()
             reload()
+            openRequested()
             // test hook for the simulator (CI): open the first item's page
             let scr = UserDefaults.standard.string(forKey: "screen") ?? ""
             if scr == (kind == .movies ? "moviedetail" : "seriesdetail") || (kind == .series && scr == "episodeplay") || (kind == .movies && scr == "movieplay"),
                let f = items.first { path.append(f) }
         }
         .onChange(of: vod.version) { reload() }
+        .onChange(of: vod.openRequest) { openRequested() }
         .onChange(of: focus) { _, f in
             if let f, f.hasPrefix("g:") { let g = String(f.dropFirst(2)); if g != group { group = g; reload() } }
         }
+    }
+
+    /// A Top Shelf link asked for a movie / series page
+    private func openRequested() {
+        guard let r = vod.openRequest else { return }
+        let isMovie: Bool
+        switch r { case .movie: isMovie = true; case .series: isMovie = false }
+        guard isMovie == (kind == .movies) else { return }
+        vod.openRequest = nil
+        path = NavigationPath()
+        path.append(r)
     }
 
     private func reload() {
@@ -457,7 +470,7 @@ struct VODPlayerView: View {
     private func save() {
         lastSave = Date()
         let p = pc.position, d = pc.duration
-        if d > 0 { vod.saveProgress(item.id, position: p, duration: d, seriesId: item.seriesId) }
+        vod.saveProgress(item.id, position: p, duration: d, seriesId: item.seriesId)
     }
 
     private func flash() { overlayUntil = Date().addingTimeInterval(5); now = Date() }

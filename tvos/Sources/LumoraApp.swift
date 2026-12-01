@@ -25,6 +25,7 @@ struct RootView: View {
     @EnvironmentObject var lib: Library
     @EnvironmentObject var portal: Portal
     @EnvironmentObject var pc: PlayerController
+    @EnvironmentObject var vod: VODLibrary
     @State private var tab = 0
     @State private var link: URL?              // lumoratv:// link from the Top Shelf, handled once the app is ready
     @State private var showLive = false
@@ -65,7 +66,8 @@ struct RootView: View {
             await lib.start()
             portal.start()
             openLink()
-            TopShelf.shared.publish()
+            // the Top Shelf shows movies & series: have the catalog ready (from the cache when possible)
+            Task { await vod.ensureLoaded(); TopShelf.shared.publish() }
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
             case "sports": tab = 2
@@ -93,10 +95,21 @@ extension RootView {
             tab = 0
             pc.play(ch, in: all)
             showLive = true
-        case "play":
-            guard let it = TopShelf.shared.item(id) else { return }
-            showLive = false
-            vodItem = it
+        case "play":       // resume a movie / episode
+            Task {
+                if TopShelf.shared.item(id) == nil { await vod.ensureLoaded() }
+                guard let it = TopShelf.shared.item(id) else { return }
+                showLive = false
+                vodItem = it
+            }
+        case "movie", "series":    // open the title's page
+            let host = u.host ?? ""
+            Task {
+                await vod.ensureLoaded()
+                guard let c = vod.catalog else { return }
+                if host == "movie", let m = c.movies.first(where: { $0.id == id }) { showLive = false; vodItem = nil; tab = 3; vod.openRequest = .movie(m) }
+                if host == "series", let s = c.series.first(where: { $0.id == id }) { showLive = false; vodItem = nil; tab = 4; vod.openRequest = .series(s) }
+            }
         default: break
         }
     }

@@ -25,6 +25,8 @@ final class VODLibrary: ObservableObject {
     @Published private(set) var watched: Set<String>
     @Published private(set) var resume: [String: [Double]]      // item id → [position, duration, saved at]
     @Published private(set) var recentSeries: [String]           // series ids, most recent first
+    /// A movie / series page to open (Top Shelf link); the matching browser opens it and clears this
+    @Published var openRequest: VODTarget?
     private var sourceId: String?
     private var details: [String: VODDetail] = [:]
     private let d = UserDefaults.standard
@@ -64,7 +66,7 @@ final class VODLibrary: ObservableObject {
     private func load(_ s: Source) async {
         if let c = await Self.read(s.id) {
             guard sourceId == s.id else { return }
-            catalog = c; version += 1
+            catalog = c; version += 1; TopShelf.shared.publish()
             loadTask = nil
             if Date().timeIntervalSince1970 - c.updated > 24 * 3600 {
                 loadTask = Task { [weak self] in await self?.refresh(s) }
@@ -99,7 +101,7 @@ final class VODLibrary: ObservableObject {
             guard sourceId == s.id, !Task.isCancelled else { return }
             let c = VODCatalog(movies: movies, series: series, movieOrder: mo, seriesOrder: so,
                                updated: errorText == nil ? Date().timeIntervalSince1970 : 0)   // retry next time if something failed
-            catalog = c; version += 1
+            catalog = c; version += 1; TopShelf.shared.publish()
             await Self.write(s.id, c)
         case .m3u:
             status = "Loading movies & series…"
@@ -107,7 +109,7 @@ final class VODLibrary: ObservableObject {
                 let text = try await Net.text(s.url)
                 let c = await Task.detached { M3U.parseVOD(text, sourceId: s.id) }.value
                 guard sourceId == s.id else { return }
-                catalog = c; version += 1
+                catalog = c; version += 1; TopShelf.shared.publish()
                 await Self.write(s.id, c)
             } catch { if !isCancel(error) { errorText = error.localizedDescription } }
         }
@@ -207,8 +209,8 @@ final class VODLibrary: ObservableObject {
     func resumePosition(_ id: String) -> Double { resume[id]?.first ?? 0 }
 
     func saveProgress(_ id: String, position: Double, duration: Double, seriesId: String?) {
-        guard duration > 0, position.isFinite else { return }
-        if position / duration > 0.93 { setWatched(id, true); return }
+        guard position.isFinite, duration.isFinite else { return }
+        if duration > 0, position / duration > 0.93 { setWatched(id, true); return }
         if position < 30 { return }
         resume[id] = [position, duration, Date().timeIntervalSince1970]
         d.set(resume, forKey: "vod.resume")
