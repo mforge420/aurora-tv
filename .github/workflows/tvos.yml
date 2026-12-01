@@ -73,6 +73,12 @@ jobs:
           plutil -p "$APP/Info.plist" >> out/launch.txt 2>&1 || true
           xcrun simctl install $UDID "$APP" >> out/launch.txt 2>&1 || echo "install exit $?" >> out/launch.txt
           xcrun simctl listapps $UDID 2>/dev/null | grep -A3 -i lumora >> out/launch.txt || true
+          # Top Shelf extension: what got built and whether the system registered it
+          plutil -p "$APP/PlugIns/LumoraTopShelf.appex/Info.plist" > out/topshelf.txt 2>&1 || echo "no appex Info.plist" >> out/topshelf.txt
+          ls -la "$APP/PlugIns" "$APP/PlugIns/LumoraTopShelf.appex" >> out/topshelf.txt 2>&1 || true
+          echo "== pluginkit" >> out/topshelf.txt
+          xcrun simctl spawn $UDID pluginkit -mAvvv -p com.apple.tv-top-shelf >> out/topshelf.txt 2>&1 || true
+          xcrun simctl spawn $UDID pluginkit -mAvvv 2>/dev/null | grep -i -B2 -A8 lumora >> out/topshelf.txt || true
           sleep 8; shot 0-home
           run 1-welcome 20
           run 2-live 35 -demoServer http://127.0.0.1:9191
@@ -88,6 +94,10 @@ jobs:
           run 12-sports 45 -screen sports
           run 13-search 30 -screen search -searchQuery match
           run 14-movies-rated 25 -screen movies
+          xcrun simctl terminate $UDID app.lumoratv.tv >/dev/null 2>&1 || true
+          sleep 12; shot 15-home-after
+          xcrun simctl spawn $UDID log show --last 3m --predicate 'eventMessage CONTAINS[c] "top-shelf" OR eventMessage CONTAINS[c] "TopShelf" OR process == "LumoraTopShelf"' --style compact > out/topshelf-log.txt 2>/dev/null || true
+          tail -c 60000 out/topshelf-log.txt > out/topshelf-log-tail.txt; rm -f out/topshelf-log.txt
           xcrun simctl spawn $UDID log show --last 4m --predicate 'process == "LumoraTV" OR eventMessage CONTAINS[c] "lumoratv"' --style compact > out/device.log 2>/dev/null || true
           mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/LumoraTV* out/crashes/ 2>/dev/null || true
           tail -c 200000 out/device.log > out/device-tail.log; rm -f out/device.log
