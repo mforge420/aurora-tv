@@ -14,9 +14,16 @@ final class TopShelf: ObservableObject {
     private var pending: Task<Void, Never>?
 
     static let group = Bundle.main.object(forInfoDictionaryKey: "LumoraAppGroup") as? String ?? "group.app.lumoratv.tv"
-    static var fileURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("topshelf.json")
+    /// tvOS only lets apps write inside Library/Caches of the shared container
+    static var dirURL: URL? {
+        guard let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        let dir = base.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
     }
+    static var fileURL: URL? { dirURL?.appendingPathComponent("topshelf.json") }
+    @Published var lastError: String?
+    private var writing = false, again = false
 
     private init() {
         if let data = d.data(forKey: "topshelf.items"), let v = try? JSONDecoder().decode([PlayItem].self, from: data) { items = v }
@@ -31,7 +38,8 @@ final class TopShelf: ObservableObject {
             return "Not available: this build can't open the shared App Group “\(Self.group)” (signing didn't include it)"
         }
         guard let raw = try? Data(contentsOf: url), let d = try? JSONDecoder().decode(TopShelfData.self, from: raw) else {
-            return "Shared storage OK · nothing written yet (watch a channel or start a movie)"
+            if let e = lastError { return "Shared storage found, but saving failed: \(e)" }
+            return "Shared storage OK · nothing written yet (press Update Top Shelf now)"
         }
         return "Shared storage OK · \(d.continueWatching.count) in Continue watching · \(d.channels.count) recent channels" + (lastWrite.map { " · updated \($0)" } ?? "")
     }
@@ -59,17 +67,35 @@ final class TopShelf: ObservableObject {
         pending?.cancel()
         pending = Task { [weak self] in
             if !now { try? await Task.sleep(for: .seconds(2)) }
-            guard !Task.isCancelled, let self, let url = Self.fileURL else { return }
-            var data = self.snapshot()
-            // channel tiles are wide: draw each logo centred on a card so tvOS doesn't crop it
-            let dir = url.deletingLastPathComponent()
-            for i in data.channels.indices {
-                data.channels[i].image = await Self.channelCard(data.channels[i], logo: data.channels[i].image, dir: dir)?.absoluteString
-            }
-            guard !Task.isCancelled else { return }
-            try? JSONEncoder().encode(data).write(to: url, options: .atomic)
+            guard !Task.isCancelled, let self else { return }
+            if self.writing { self.again = true; return }
+            Task { await self.write() }      // not cancelled by later publish() calls
+        }
+    }
+
+    private func write() async {
+        writing = true
+        defer { writing = false; if again { again = false; publish() } }
+        guard let url = Self.fileURL else { lastError = "No shared container"; return }
+        var data = snapshot()
+        // 1) text first, so the Top Shelf has something even while the cards are drawn
+        save(data, to: url)
+        // 2) channel tiles are wide: draw each logo centred on a card so tvOS doesn't crop it
+        let dir = url.deletingLastPathComponent()
+        for i in data.channels.indices {
+            data.channels[i].image = await Self.channelCard(data.channels[i], logo: data.channels[i].image, dir: dir)?.absoluteString
+        }
+        save(data, to: url)
+    }
+
+    private func save(_ data: TopShelfData, to url: URL) {
+        do {
+            try JSONEncoder().encode(data).write(to: url, options: .atomic)
+            lastError = nil
+            lastWrite = clock(Date())
             TVTopShelfContentProvider.topShelfContentDidChange()
-            self.lastWrite = clock(Date())
+        } catch {
+            lastError = error.localizedDescription
         }
     }
 

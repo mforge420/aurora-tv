@@ -11,7 +11,8 @@ final class ContentProvider: TVTopShelfContentProvider {
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
         let group = Bundle.main.object(forInfoDictionaryKey: "LumoraAppGroup") as? String ?? "group.app.lumoratv.tv"
-        let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        // tvOS: the shared container is only writable inside Library/Caches
+        let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
         /// note for the app's Settings: when tvOS last asked, and what was shown
         func note(_ s: String) {
             guard let d = dir else { return }
