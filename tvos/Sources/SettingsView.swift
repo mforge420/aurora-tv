@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject var portal: Portal
     @State private var showAdd = false
     @State private var confirmRemove: Source?
+    @ObservedObject private var shelf = TopShelf.shared
 
     var body: some View {
         ScrollView {
@@ -30,6 +31,13 @@ struct SettingsView: View {
                         Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channel\(lib.recents.count == 1 ? "" : "s") in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)
                         Button("Clear") { lib.clearRecents() }.buttonStyle(PillStyle()).disabled(lib.recents.isEmpty)
                     }
+                }
+                section("Top Shelf") {
+                    Text("Continue watching and Recent channels above the Lumora icon on the Home Screen (keep Lumora in the top row).")
+                        .font(.system(size: 26)).foregroundStyle(Theme.text2)
+                    Text(shelf.diagnosis).font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(TopShelf.fileURL == nil ? Color.orange : Theme.accent)
+                    Button("Update Top Shelf now") { shelf.publish(now: true) }.buttonStyle(PillStyle())
                 }
                 section("About") {
                     // a selectable row, so the screen can scroll down to it

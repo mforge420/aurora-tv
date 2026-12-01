@@ -6,7 +6,7 @@ import UIKit
 /// "Continue watching" and "Recent channels", written to the shared App Group container for the
 /// Top Shelf extension. Selecting an item opens the app with a lumoratv:// link (see RootView).
 @MainActor
-final class TopShelf {
+final class TopShelf: ObservableObject {
     static let shared = TopShelf()
     /// Movies / episodes started here, with what's needed to play them again (newest first)
     private(set) var items: [PlayItem] = []
@@ -24,6 +24,18 @@ final class TopShelf {
 
     func item(_ id: String) -> PlayItem? { items.first { $0.id == id } }
 
+    /// For Settings: can the app reach the shared container, and what did it last write?
+    @Published var lastWrite: String?
+    var diagnosis: String {
+        guard let url = Self.fileURL else {
+            return "Not available: this build can't open the shared App Group “\(Self.group)” (signing didn't include it)"
+        }
+        guard let raw = try? Data(contentsOf: url), let d = try? JSONDecoder().decode(TopShelfData.self, from: raw) else {
+            return "Shared storage OK · nothing written yet (watch a channel or start a movie)"
+        }
+        return "Shared storage OK · \(d.continueWatching.count) in Continue watching · \(d.channels.count) recent channels" + (lastWrite.map { " · updated \($0)" } ?? "")
+    }
+
     /// A movie or episode is playing: keep it (one entry per series) for Continue watching
     func note(_ it: PlayItem) {
         items.removeAll { $0.id == it.id || (it.seriesId != nil && $0.seriesId == it.seriesId) }
@@ -34,10 +46,10 @@ final class TopShelf {
     }
 
     /// Rewrite the shared file (debounced) and tell tvOS the Top Shelf changed
-    func publish() {
+    func publish(now: Bool = false) {
         pending?.cancel()
         pending = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            if !now { try? await Task.sleep(for: .seconds(2)) }
             guard !Task.isCancelled, let self, let url = Self.fileURL else { return }
             var data = self.snapshot()
             // channel tiles are wide: draw each logo centred on a card so tvOS doesn't crop it
@@ -48,6 +60,7 @@ final class TopShelf {
             guard !Task.isCancelled else { return }
             try? JSONEncoder().encode(data).write(to: url, options: .atomic)
             TVTopShelfContentProvider.topShelfContentDidChange()
+            self.lastWrite = clock(Date())
         }
     }
 
