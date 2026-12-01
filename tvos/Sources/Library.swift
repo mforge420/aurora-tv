@@ -38,7 +38,7 @@ final class Library: ObservableObject {
         if let d = defaults.data(forKey: "sources"), let s = try? JSONDecoder().decode([Source].self, from: d) { sources = s }
         activeId = defaults.string(forKey: "activeSource")
         favs = Set(defaults.stringArray(forKey: "favs") ?? [])
-        recents = Array((defaults.stringArray(forKey: "recents") ?? []).prefix(recentLimit))
+        recents = defaults.stringArray(forKey: "recents") ?? []
         // test hook for the simulator (CI): -demoServer http://127.0.0.1:9191
         if sources.isEmpty, let demo = defaults.string(forKey: "demoServer"), !demo.isEmpty {
             try? await add(Source(id: Self.newId(), name: "Demo provider", type: .xtream, server: demo, user: "demo", pass: "demo"), activate: true)
@@ -182,18 +182,9 @@ final class Library: ObservableObject {
         defaults.set(Array(favs), forKey: "favs")
         rebuild()
     }
-    /// How many channels "Recently watched" keeps (Settings); 15 unless changed
-    @Published private(set) var recentLimit = UserDefaults.standard.object(forKey: "recents.max") as? Int ?? 15
-    func setRecentLimit(_ n: Int) {
-        recentLimit = n
-        defaults.set(n, forKey: "recents.max")
-        if recents.count > n { recents = Array(recents.prefix(n)); defaults.set(recents, forKey: "recents"); rebuild() }
-        TopShelf.shared.publish()
-    }
-
     func addRecent(_ id: String) {
         recents = [id] + recents.filter { $0 != id }
-        if recents.count > recentLimit { recents = Array(recents.prefix(recentLimit)) }
+        if recents.count > 40 { recents = Array(recents.prefix(40)) }
         defaults.set(recents, forKey: "recents")
         TopShelf.shared.publish()
     }
