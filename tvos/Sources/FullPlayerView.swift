@@ -13,6 +13,10 @@ struct FullPlayerView: View {
     @State private var now = Date()
     @State private var progs: [Programme] = []
     @State private var paused = false
+    @State private var recentsOpen = false
+    @State private var recentSel = 0
+
+    private var recentList: [Channel] { lib.channels(in: Library.recentGroup) }
 
     private var showBanner: Bool { pinned || now < bannerUntil }
 
@@ -31,7 +35,10 @@ struct FullPlayerView: View {
                     .background(Capsule().fill(Color.black.opacity(0.6)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
             }
-            if showBanner, let ch = pc.current {
+            if recentsOpen {
+                RecentsRow(channels: recentList, selected: recentSel, current: pc.current?.id)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if showBanner, let ch = pc.current {
                 InfoBanner(channel: ch, progs: progs, now: now, paused: paused, tags: pc.streamTags())
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -39,6 +46,7 @@ struct FullPlayerView: View {
                 .ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.25), value: showBanner)
+        .animation(.easeOut(duration: 0.2), value: recentsOpen)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -56,10 +64,16 @@ struct FullPlayerView: View {
     private func flash() { bannerUntil = Date().addingTimeInterval(6); now = Date() }
 
     private func handle(_ type: UIPress.PressType) -> Bool {
+        if recentsOpen { return handleRecents(type) }
         switch type {
         case .upArrow: pc.zap(-1); paused = false; flash()
         case .downArrow: pc.zap(1); paused = false; flash()
-        case .leftArrow, .rightArrow: flash()
+        case .leftArrow, .rightArrow:
+            let list = recentList
+            guard list.count > 0 else { flash(); return true }
+            // start on the channel watched before this one, for a quick flip back
+            recentSel = list.first?.id == pc.current?.id && list.count > 1 ? 1 : 0
+            recentsOpen = true
         case .select:
             if showBanner { pinned = false; bannerUntil = Date() } else { pinned = true }
             now = Date()
@@ -73,6 +87,68 @@ struct FullPlayerView: View {
             return false
         }
         return true
+    }
+
+    private func handleRecents(_ type: UIPress.PressType) -> Bool {
+        let list = recentList
+        switch type {
+        case .leftArrow: recentSel = max(0, recentSel - 1)
+        case .rightArrow: recentSel = min(max(0, list.count - 1), recentSel + 1)
+        case .select:
+            if list.indices.contains(recentSel) { let ch = list[recentSel]; recentsOpen = false; if ch.id != pc.current?.id { pc.jump(to: ch); paused = false }; flash() }
+        case .playPause:   // remove the highlighted channel from the list
+            if list.indices.contains(recentSel) {
+                lib.removeRecent(list[recentSel].id)
+                let n = recentList.count
+                if n == 0 { recentsOpen = false } else { recentSel = min(recentSel, n - 1) }
+            }
+        case .menu, .upArrow, .downArrow: recentsOpen = false
+        default: return false
+        }
+        return true
+    }
+}
+
+/// Row of recently watched channels over the bottom of the player (◀ ▶ in the player)
+struct RecentsRow: View {
+    let channels: [Channel]
+    let selected: Int
+    let current: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 16) {
+                Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.accent)
+                Text("Recent channels").font(.system(size: 30, weight: .heavy))
+                Spacer()
+                Text("◀ ▶ browse · OK watch · Play/Pause remove · Menu close").font(.system(size: 20)).foregroundStyle(Theme.muted)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 22) {
+                        ForEach(Array(channels.enumerated()), id: \.element.id) { i, ch in
+                            VStack(spacing: 10) {
+                                ChannelLogo(channel: ch, width: 200, height: 112)
+                                Text(ch.name).font(.system(size: 21, weight: .semibold)).lineLimit(1).frame(width: 220)
+                                Text(ch.id == current ? "Watching now" : "\(ch.num)").font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(ch.id == current ? Theme.accent : Theme.muted)
+                            }
+                            .padding(16)
+                            .background(RoundedRectangle(cornerRadius: 20).fill(i == selected ? Color.white.opacity(0.22) : Color.white.opacity(0.07)))
+                            .overlay(RoundedRectangle(cornerRadius: 20).stroke(i == selected ? Theme.accent : .clear, lineWidth: 4))
+                            .scaleEffect(i == selected ? 1.06 : 1)
+                            .id(i)
+                        }
+                    }
+                    .padding(.vertical, 14).padding(.horizontal, 8)
+                }
+                .onChange(of: selected) { _, s in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(s, anchor: .center) } }
+                .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            }
+        }
+        .padding(.horizontal, 70).padding(.top, 40).padding(.bottom, 50)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [.clear, hex(0x04103C, 0.9), hex(0x04103C, 0.97)], startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -134,7 +210,7 @@ struct InfoBanner: View {
             Spacer(minLength: 10)
             VStack(alignment: .trailing, spacing: 10) {
                 Text(clock(now)).font(.system(size: 46, weight: .bold)).monospacedDigit()
-                Text("▲▼ channels · OK info").font(.system(size: 19)).foregroundStyle(Theme.muted)
+                Text("▲▼ channels · ◀▶ recent · OK info").font(.system(size: 19)).foregroundStyle(Theme.muted)
                 Text("Play/Pause · Menu back").font(.system(size: 19)).foregroundStyle(Theme.muted)
             }
         }

@@ -144,6 +144,11 @@ final class PlayerController: ObservableObject {
         vlcView.isHidden = true
     }
 
+    /// Switch to a channel picked from the recents row, keeping ▲▼ zapping in its list
+    func jump(to ch: Channel) {
+        play(ch, in: list.contains { $0.id == ch.id } ? list : Library.shared.channels)
+    }
+
     func zap(_ d: Int) {
         guard kind == .live, let c = current, !list.isEmpty, let i = list.firstIndex(where: { $0.id == c.id }) else { return }
         play(list[(i + d + list.count) % list.count], in: list)
