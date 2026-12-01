@@ -37,6 +37,7 @@ struct SettingsView: View {
                         .font(.system(size: 26)).foregroundStyle(Theme.text2)
                     Text(shelf.diagnosis).font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(TopShelf.fileURL == nil ? Color.orange : Theme.accent)
+                    Text(shelf.extensionNote).font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.text2)
                     Button("Update Top Shelf now") { shelf.publish(now: true) }.buttonStyle(PillStyle())
                 }
                 section("About") {

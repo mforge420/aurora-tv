@@ -35,6 +35,15 @@ final class TopShelf: ObservableObject {
         }
         return "Shared storage OK · \(d.continueWatching.count) in Continue watching · \(d.channels.count) recent channels" + (lastWrite.map { " · updated \($0)" } ?? "")
     }
+    /// The extension's own note (written each time tvOS asks it for content)
+    var extensionNote: String {
+        guard let u = Self.fileURL?.deletingLastPathComponent().appendingPathComponent("topshelf-ext.txt"),
+              let s = try? String(contentsOf: u, encoding: .utf8), let sp = s.firstIndex(of: " ") else {
+            return "Home Screen hasn't asked Lumora for Top Shelf content yet"
+        }
+        let when = ISO8601DateFormatter().date(from: String(s[..<sp])).map { clock($0) } ?? "?"
+        return "Home Screen last asked at \(when): \(s[s.index(after: sp)...])"
+    }
 
     /// A movie or episode is playing: keep it (one entry per series) for Continue watching
     func note(_ it: PlayItem) {

@@ -11,9 +11,15 @@ final class ContentProvider: TVTopShelfContentProvider {
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
         let group = Bundle.main.object(forInfoDictionaryKey: "LumoraAppGroup") as? String ?? "group.app.lumoratv.tv"
-        guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("topshelf.json"),
-              let raw = try? Data(contentsOf: url),
-              let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { return completionHandler(nil) }
+        let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        /// note for the app's Settings: when tvOS last asked, and what was shown
+        func note(_ s: String) {
+            guard let d = dir else { return }
+            try? (ISO8601DateFormatter().string(from: Date()) + " " + s).data(using: .utf8)?.write(to: d.appendingPathComponent("topshelf-ext.txt"), options: .atomic)
+        }
+        guard let url = dir?.appendingPathComponent("topshelf.json") else { return completionHandler(nil) }   // can't even leave a note
+        guard let raw = try? Data(contentsOf: url) else { note("no file from the app yet"); return completionHandler(nil) }
+        guard let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { note("couldn't read the app's file"); return completionHandler(nil) }
 
         func make(_ e: TopShelfData.Item, shape: TVTopShelfSectionedItem.ImageShape) -> TVTopShelfSectionedItem? {
             guard let link = URL(string: e.link) else { return nil }
@@ -43,6 +49,7 @@ final class ContentProvider: TVTopShelfContentProvider {
             c.title = "Recent channels"
             sections.append(c)
         }
+        note("showed \(cont.count) continue + \(chans.count) channels")
         completionHandler(sections.isEmpty ? nil : TVTopShelfSectionedContent(sections: sections))
     }
 }
