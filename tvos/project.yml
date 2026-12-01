@@ -50,6 +50,7 @@ targets:
     type: tv-app-extension
     platform: tvOS
     sources: [TopShelf]
+    scheme: {}                # lets Xcode run the extension under the debugger (choose "Top Shelf")
     configFiles:
       Debug: TopShelf.xcconfig
       Release: TopShelf.xcconfig
