@@ -79,7 +79,7 @@ jobs:
           X="$APP/PlugIns/LumoraTopShelf.appex/LumoraTopShelf"
           echo "== otool -L" >> out/topshelf.txt; otool -L "$X" >> out/topshelf.txt 2>&1 || true
           echo "== entry point" >> out/topshelf.txt; otool -l "$X" | grep -A3 LC_MAIN >> out/topshelf.txt 2>&1 || true
-          echo "== symbols" >> out/topshelf.txt; nm -m "$X" 2>/dev/null | grep -iE "_main$|NSExtensionMain|ContentProvider" | head -20 >> out/topshelf.txt || true
+          echo "== symbols" >> out/topshelf.txt; nm -m "$X" 2>/dev/null | grep -iE "_main$|NSExtensionMain" | head -20 >> out/topshelf.txt || true
           echo "== run directly" >> out/topshelf.txt
           ( xcrun simctl spawn $UDID "$X" >> out/topshelf.txt 2>&1 & P=$!; sleep 6; kill $P 2>/dev/null; echo "spawn done" >> out/topshelf.txt ) || true
           echo "== pluginkit" >> out/topshelf.txt
