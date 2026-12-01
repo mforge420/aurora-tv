@@ -18,9 +18,19 @@ final class ContentProvider: TVTopShelfContentProvider {
             guard let d = dir else { return }
             try? (ISO8601DateFormatter().string(from: Date()) + " " + s).data(using: .utf8)?.write(to: d.appendingPathComponent("topshelf-ext.txt"), options: .atomic)
         }
-        guard let url = dir?.appendingPathComponent("topshelf.json") else { return completionHandler(nil) }   // can't even leave a note
-        guard let raw = try? Data(contentsOf: url) else { note("no file from the app yet"); return completionHandler(nil) }
-        guard let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { note("couldn't read the app's file"); return completionHandler(nil) }
+        /// shown on the Home Screen when something's wrong, so it's visible without the app
+        func problem(_ text: String) {
+            let it = TVTopShelfSectionedItem(identifier: "lumora-problem")
+            it.title = text
+            it.imageShape = .hdtv
+            if let open = URL(string: "lumoratv://open") { it.displayAction = TVTopShelfAction(url: open) }
+            let c = TVTopShelfItemCollection(items: [it])
+            c.title = "Lumora TV"
+            completionHandler(TVTopShelfSectionedContent(sections: [c]))
+        }
+        guard let url = dir?.appendingPathComponent("topshelf.json") else { return problem("Top Shelf can't reach Lumora's storage (App Group)") }
+        guard let raw = try? Data(contentsOf: url) else { note("no file from the app yet"); return problem("Open Lumora and watch a channel to fill the Top Shelf") }
+        guard let data = try? JSONDecoder().decode(TopShelfData.self, from: raw) else { note("couldn't read the app's file"); return problem("Top Shelf couldn't read Lumora's list") }
 
         func make(_ e: TopShelfData.Item, shape: TVTopShelfSectionedItem.ImageShape) -> TVTopShelfSectionedItem? {
             guard let link = URL(string: e.link) else { return nil }
@@ -51,6 +61,7 @@ final class ContentProvider: TVTopShelfContentProvider {
             sections.append(c)
         }
         note("showed \(cont.count) continue + \(chans.count) channels")
-        completionHandler(sections.isEmpty ? nil : TVTopShelfSectionedContent(sections: sections))
+        if sections.isEmpty { return problem("Open Lumora and watch a channel to fill the Top Shelf") }
+        completionHandler(TVTopShelfSectionedContent(sections: sections))
     }
 }
