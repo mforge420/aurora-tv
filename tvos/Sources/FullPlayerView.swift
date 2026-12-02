@@ -15,6 +15,7 @@ struct FullPlayerView: View {
     @State private var paused = false
     @State private var recentsOpen = false
     @State private var recentSel = 0
+    @State private var recentNow: [String: Programme] = [:]     // what's on now, per recent channel
     @StateObject private var trackMenu = TrackMenu()
 
     private var recentList: [Channel] { lib.channels(in: Library.recentGroup) }
@@ -40,7 +41,7 @@ struct FullPlayerView: View {
                 TrackPanel(audio: trackMenu.audio, subs: trackMenu.subs, audioSel: trackMenu.audioSel, subSel: trackMenu.subSel, column: trackMenu.column, row: trackMenu.row)
                     .transition(.opacity)
             } else if recentsOpen {
-                RecentsRow(channels: recentList, selected: recentSel, current: pc.current?.id)
+                RecentsRow(channels: recentList, selected: recentSel, current: pc.current?.id, onNow: recentNow, now: now)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if showBanner, let ch = pc.current {
                 InfoBanner(channel: ch, progs: progs, now: now, paused: paused, tags: pc.streamTags())
@@ -80,6 +81,12 @@ struct FullPlayerView: View {
             // start on the channel watched before this one, for a quick flip back
             recentSel = list.first?.id == pc.current?.id && list.count > 1 ? 1 : 0
             recentsOpen = true
+            Task {
+                let t = Date()
+                for ch in list where recentNow[ch.id].map({ $0.stop <= t }) ?? true {
+                    if let p = await lib.programmes(for: ch).first(where: { $0.start <= t && $0.stop > t }) { recentNow[ch.id] = p }
+                }
+            }
         case .select:
             // OK shows the info; OK again opens audio & subtitles
             if showBanner { Task { await trackMenu.show(pc) } } else { pinned = true }
@@ -121,6 +128,8 @@ struct RecentsRow: View {
     let channels: [Channel]
     let selected: Int
     let current: String?
+    var onNow: [String: Programme] = [:]
+    var now = Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -137,6 +146,13 @@ struct RecentsRow: View {
                             VStack(spacing: 10) {
                                 ChannelLogo(channel: ch, width: 200, height: 112)
                                 Text(ch.name).font(.system(size: 21, weight: .semibold)).lineLimit(1).frame(width: 220)
+                                if let p = onNow[ch.id], p.stop > now {
+                                    Text(p.title).font(.system(size: 19)).foregroundStyle(Theme.text2).lineLimit(1).frame(width: 220)
+                                    ProgressView(value: min(1, max(0, now.timeIntervalSince(p.start) / p.stop.timeIntervalSince(p.start))))
+                                        .tint(Theme.accent).frame(width: 200)
+                                } else {
+                                    Text("No programme information").font(.system(size: 17)).foregroundStyle(Theme.muted).lineLimit(1).frame(width: 220)
+                                }
                                 Text(ch.id == current ? "Watching now" : "\(ch.num)").font(.system(size: 17, weight: .bold))
                                     .foregroundStyle(ch.id == current ? Theme.accent : Theme.muted)
                             }
