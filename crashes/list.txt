@@ -1,0 +1,5 @@
+total 24
+drwxrwx---   4 runner  _analyticsusers    128 Dec  3 04:15 .
+drwx------+ 13 runner  staff              416 Dec  3 04:12 ..
+-rw-------@  1 runner  _analyticsusers  11911 Dec  3 04:15 LumoraTopShelf-2026-12-03-041513.ips
+drwxrwx---   2 runner  _analyticsusers     64 Nov 30 03:53 Retired

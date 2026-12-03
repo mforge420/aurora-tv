@@ -1,0 +1,106 @@
+app: tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app
+total 32136
+-rwxr-xr-x   1 runner  staff    16760 Dec  3 04:14 __preview.dylib
+drwxr-xr-x  10 runner  staff      320 Dec  3 04:14 .
+drwxr-xr-x@ 11 runner  staff      352 Dec  3 04:14 ..
+-rw-r--r--   1 runner  staff  8933311 Dec  3 04:14 Assets.car
+drwxr-xr-x   3 runner  staff       96 Dec  3 04:14 Frameworks
+-rw-r--r--   1 runner  staff     1263 Dec  3 04:14 Info.plist
+-rwxr-xr-x   1 runner  staff    39464 Dec  3 04:14 LumoraTV
+-rwxr-xr-x   1 runner  staff  7447928 Dec  3 04:14 LumoraTV.debug.dylib
+-rw-r--r--   1 runner  staff        8 Dec  3 04:14 PkgInfo
+drwxr-xr-x   3 runner  staff       96 Dec  3 04:14 PlugIns
+{
+  "BuildMachineOSBuild" => "24H232"
+  "CFBundleDevelopmentRegion" => "en"
+  "CFBundleDisplayName" => "Lumora TV"
+  "CFBundleExecutable" => "LumoraTV"
+  "CFBundleIcons" => {
+    "CFBundlePrimaryIcon" => "App Icon"
+  }
+  "CFBundleIdentifier" => "app.lumoratv.tv"
+  "CFBundleInfoDictionaryVersion" => "6.0"
+  "CFBundleName" => "LumoraTV"
+  "CFBundlePackageType" => "APPL"
+  "CFBundleShortVersionString" => "0.12.0"
+  "CFBundleSupportedPlatforms" => [
+    0 => "AppleTVSimulator"
+  ]
+  "CFBundleURLTypes" => [
+    0 => {
+      "CFBundleURLName" => "app.lumoratv.tv.links"
+      "CFBundleURLSchemes" => [
+        0 => "lumoratv"
+      ]
+    }
+  ]
+  "CFBundleVersion" => "25"
+  "DTCompiler" => "com.apple.compilers.llvm.clang.1_0"
+  "DTPlatformBuild" => "22L572"
+  "DTPlatformName" => "appletvsimulator"
+  "DTPlatformVersion" => "18.5"
+  "DTSDKBuild" => "22L572"
+  "DTSDKName" => "appletvsimulator18.5"
+  "DTXcode" => "1640"
+  "DTXcodeBuild" => "16F6"
+  "LumoraAppGroup" => "group.app.lumoratv.tv"
+  "MinimumOSVersion" => "17.0"
+  "NSAppTransportSecurity" => {
+    "NSAllowsArbitraryLoads" => 1
+  }
+  "TVTopShelfImage" => {
+    "TVTopShelfPrimaryImage" => "Top Shelf Image"
+    "TVTopShelfPrimaryImageWide" => "Top Shelf Image Wide"
+  }
+  "UIDeviceFamily" => [
+    0 => 3
+  ]
+  "UIRequiredDeviceCapabilities" => [
+    0 => "arm64"
+  ]
+  "UIUserInterfaceStyle" => "Dark"
+}
+    "app.lumoratv.tv" =     {
+        ApplicationType = User;
+        Bundle = "file:///Users/runner/Library/Developer/CoreSimulator/Devices/1A03AA3E-363F-489B-A847-D86B790E7820/data/Containers/Bundle/Application/90C380C4-F20E-48E2-A160-70140EBD75D2/LumoraTV.app/";
+        BundleContainer = "file:///Users/runner/Library/Developer/CoreSimulator/Devices/1A03AA3E-363F-489B-A847-D86B790E7820/data/Containers/Bundle/Application/90C380C4-F20E-48E2-A160-70140EBD75D2/";
+        CFBundleDisplayName = "Lumora TV";
+        CFBundleExecutable = LumoraTV;
+        CFBundleIdentifier = "app.lumoratv.tv";
+        CFBundleName = LumoraTV;
+        CFBundleVersion = 25;
+        DataContainer = "file:///Users/runner/Library/Developer/CoreSimulator/Devices/1A03AA3E-363F-489B-A847-D86B790E7820/data/Containers/Data/Application/A6A56CAB-F9D4-44F1-AAD7-663C26CB8CF3/";
+        GroupContainers =         {
+--
+        Path = "/Users/runner/Library/Developer/CoreSimulator/Devices/1A03AA3E-363F-489B-A847-D86B790E7820/data/Containers/Bundle/Application/90C380C4-F20E-48E2-A160-70140EBD75D2/LumoraTV.app";
+        SBAppTags =         (
+        );
+    };
+== launch 1-welcome 
+app.lumoratv.tv: 6426
+== launch 2-live -demoServer http://127.0.0.1:9191
+app.lumoratv.tv: 7305
+== launch 3-player -screen player
+app.lumoratv.tv: 9081
+== launch 4-settings -screen settings
+app.lumoratv.tv: 10230
+== launch 5-guide -screen guide
+app.lumoratv.tv: 11076
+== launch 6-vlc -screen player -engine vlc
+app.lumoratv.tv: 12615
+== launch 7-movies -screen movies -engine apple
+app.lumoratv.tv: 13901
+== launch 8-moviedetail -screen moviedetail
+app.lumoratv.tv: 15845
+== launch 9-seriesdetail -screen seriesdetail
+app.lumoratv.tv: 16851
+== launch 10-episode -screen episodeplay
+app.lumoratv.tv: 18172
+== launch 11-movie-vlc -screen movieplay
+app.lumoratv.tv: 20223
+== launch 12-sports -screen sports
+app.lumoratv.tv: 21982
+== launch 13-search -screen search -searchQuery match
+app.lumoratv.tv: 24380
+== launch 14-movies-rated -screen movies
+app.lumoratv.tv: 26224

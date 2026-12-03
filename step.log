@@ -1,0 +1,200 @@
++ UDID=1A03AA3E-363F-489B-A847-D86B790E7820
++ node tvos/ci/mock-provider.js
++ xcrun simctl boot 1A03AA3E-363F-489B-A847-D86B790E7820
++ xcrun simctl bootstatus 1A03AA3E-363F-489B-A847-D86B790E7820 -b
+Monitoring boot status for Apple TV 4K (3rd generation) (at 1080p) (1A03AA3E-363F-489B-A847-D86B790E7820).
+Device already booted, nothing to do.
+
+++ find tvos/build/Build/Products -maxdepth 2 -name LumoraTV.app
+++ head -1
++ APP=tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app
++ echo 'app: tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app'
++ ls -la tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app
++ plutil -p tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/Info.plist
++ xcrun simctl install 1A03AA3E-363F-489B-A847-D86B790E7820 tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app
++ xcrun simctl listapps 1A03AA3E-363F-489B-A847-D86B790E7820
++ grep -A3 -i lumora
++ plutil -p tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/Info.plist
++ ls -la tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex
++ X=tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf
++ echo '== otool -L'
++ otool -L tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf
++ echo '== entry point'
++ otool -l tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf
++ grep -A3 LC_MAIN
++ echo '== symbols'
++ nm -m tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf
++ head -20
++ grep -iE '_main$|NSExtensionMain'
++ echo '== run directly'
++ P=5097
++ sleep 6
++ xcrun simctl spawn 1A03AA3E-363F-489B-A847-D86B790E7820 tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf
++ kill 5097
++ echo 'spawn done'
++ echo '== pluginkit'
++ xcrun simctl spawn 1A03AA3E-363F-489B-A847-D86B790E7820 pluginkit -mAvvv -p com.apple.tv-top-shelf
++ xcrun simctl spawn 1A03AA3E-363F-489B-A847-D86B790E7820 pluginkit -mAvvv
++ grep -i -B2 -A8 lumora
++ sleep 8
++ shot 0-home
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/0-home.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/0-home.png
++ run 1-welcome 20
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ true
++ echo '== launch 1-welcome '
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ sleep 20
++ shot 1-welcome
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/1-welcome.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/1-welcome.png
++ run 2-live 35 -demoServer http://127.0.0.1:9191
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 2-live -demoServer' http://127.0.0.1:9191
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -demoServer http://127.0.0.1:9191
++ sleep 35
++ shot 2-live
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/2-live.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/2-live.png
++ run 3-player 30 -screen player
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 3-player -screen' player
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen player
++ sleep 30
++ shot 3-player
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/3-player.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/3-player.png
++ run 4-settings 20 -screen settings
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 4-settings -screen' settings
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen settings
++ sleep 20
++ shot 4-settings
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/4-settings.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/4-settings.png
++ run 5-guide 25 -screen guide
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 5-guide -screen' guide
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen guide
++ sleep 25
++ shot 5-guide
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/5-guide.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/5-guide.png
++ run 6-vlc 30 -screen player -engine vlc
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 6-vlc -screen' player -engine vlc
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen player -engine vlc
++ sleep 30
++ shot 6-vlc
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/6-vlc.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/6-vlc.png
++ run 7-movies 30 -screen movies -engine apple
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 7-movies -screen' movies -engine apple
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen movies -engine apple
++ sleep 30
++ shot 7-movies
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/7-movies.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/7-movies.png
++ run 8-moviedetail 25 -screen moviedetail
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 8-moviedetail -screen' moviedetail
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen moviedetail
++ sleep 25
++ shot 8-moviedetail
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/8-moviedetail.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/8-moviedetail.png
++ run 9-seriesdetail 25 -screen seriesdetail
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 9-seriesdetail -screen' seriesdetail
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen seriesdetail
++ sleep 25
++ shot 9-seriesdetail
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/9-seriesdetail.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/9-seriesdetail.png
++ run 10-episode 30 -screen episodeplay
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 10-episode -screen' episodeplay
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen episodeplay
++ sleep 30
++ shot 10-episode
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/10-episode.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/10-episode.png
++ run 11-movie-vlc 40 -screen movieplay
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 11-movie-vlc -screen' movieplay
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen movieplay
++ sleep 40
++ shot 11-movie-vlc
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/11-movie-vlc.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/11-movie-vlc.png
++ run 12-sports 45 -screen sports
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 12-sports -screen' sports
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen sports
++ sleep 45
++ shot 12-sports
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/12-sports.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/12-sports.png
++ run 13-search 30 -screen search -searchQuery match
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 13-search -screen' search -searchQuery match
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen search -searchQuery match
++ sleep 30
++ shot 13-search
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/13-search.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/13-search.png
++ run 14-movies-rated 25 -screen movies
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ echo '== launch 14-movies-rated -screen' movies
++ xcrun simctl launch 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv -screen movies
++ sleep 25
++ shot 14-movies-rated
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/14-movies-rated.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/14-movies-rated.png
++ xcrun simctl terminate 1A03AA3E-363F-489B-A847-D86B790E7820 app.lumoratv.tv
++ sleep 12
++ shot 15-home-after
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/15-home-after.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/15-home-after.png
++ open -a Simulator
++ sleep 5
++ osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to key code 124'
++ sleep 15
++ shot 16-topshelf
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/16-topshelf.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/16-topshelf.png
++ osascript -e 'tell application "System Events" to key code 123' -e 'delay 1' -e 'tell application "System Events" to key code 124'
++ sleep 15
++ shot 17-topshelf
++ xcrun simctl io 1A03AA3E-363F-489B-A847-D86B790E7820 screenshot out/17-topshelf.png
+Detected file type 'PNG' from extension
+Wrote screenshot to: out/17-topshelf.png
++ xcrun simctl spawn 1A03AA3E-363F-489B-A847-D86B790E7820 log show --last 3m --predicate 'eventMessage CONTAINS[c] "topshelf" OR eventMessage CONTAINS[c] "top-shelf" OR eventMessage CONTAINS[c] "TopShelf" OR process == "LumoraTopShelf"' --style compact
++ tail -c 60000 out/topshelf-log.txt
++ rm -f out/topshelf-log.txt
++ xcrun simctl spawn 1A03AA3E-363F-489B-A847-D86B790E7820 log show --last 4m --predicate 'process == "LumoraTV" OR eventMessage CONTAINS[c] "lumoratv"' --style compact
++ mkdir -p out/crashes
++ cp '/Users/runner/Library/Logs/DiagnosticReports/LumoraTV*' /Users/runner/Library/Logs/DiagnosticReports/LumoraTopShelf-2026-12-03-041513.ips out/crashes/
++ true
++ ls -la /Users/runner/Library/Logs/DiagnosticReports/
++ tail -c 200000 out/device.log
++ rm -f out/device.log
