@@ -27,6 +27,12 @@ struct Source: Codable, Identifiable, Equatable {
     var liveCount: Int? = nil
 }
 
+/// Live categories hidden or moved on the TV itself, per playlist
+struct GroupLayout: Codable, Equatable {
+    var hidden: [String] = []
+    var order: [String] = []
+}
+
 struct Channel: Codable, Identifiable, Hashable {
     var id: String          // "<sourceId>:<stream id or index>"
     var num: Int

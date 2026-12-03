@@ -71,6 +71,14 @@ struct LiveView: View {
                         }
                         .buttonStyle(RowStyle(selected: g.name == group, height: 62))
                         .focused($focus, equals: .group(g.name))
+                        .contextMenu {
+                            if lib.allGroups.contains(g.name) {
+                                Button { lib.moveGroup(g.name, by: nil) } label: { Label("Move to top", systemImage: "arrow.up.to.line") }
+                                Button { lib.moveGroup(g.name, by: -1) } label: { Label("Move up", systemImage: "arrow.up") }
+                                Button { lib.moveGroup(g.name, by: 1) } label: { Label("Move down", systemImage: "arrow.down") }
+                                Button(role: .destructive) { lib.hideGroup(g.name) } label: { Label("Hide this category", systemImage: "eye.slash") }
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 12).padding(.horizontal, 10)
@@ -86,6 +94,8 @@ struct LiveView: View {
                 Text("\(channels.count) channels").font(.system(size: 22)).foregroundStyle(Theme.text2)
             }
             .padding(.horizontal, 8)
+            Text(group == Library.favGroup ? "Hold OK on a channel to reorder or remove it" : "Hold OK: favorite · hold OK on a category to move or hide it")
+                .font(.system(size: 18)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.top, -8)
             if channels.isEmpty {
                 Text(group == Library.favGroup ? "No favorites yet. Hold OK on a channel to add it." : "No channels here")
                     .font(.system(size: 26)).foregroundStyle(Theme.text2).padding(30)
@@ -97,7 +107,14 @@ struct LiveView: View {
                             .buttonStyle(RowStyle(height: 84))
                             .focused($focus, equals: .channel(ch.id))
                             .contextMenu {
-                                Button(lib.isFav(ch.id) ? "Remove from favorites" : "Add to favorites") { lib.toggleFav(ch.id) }
+                                Button { lib.toggleFav(ch.id) } label: {
+                                    Label(lib.isFav(ch.id) ? "Remove from favorites" : "Add to favorites", systemImage: lib.isFav(ch.id) ? "star.slash" : "star")
+                                }
+                                if group == Library.favGroup {
+                                    Button { lib.moveFav(ch.id, by: nil) } label: { Label("Move to top", systemImage: "arrow.up.to.line") }
+                                    Button { lib.moveFav(ch.id, by: -1) } label: { Label("Move up", systemImage: "arrow.up") }
+                                    Button { lib.moveFav(ch.id, by: 1) } label: { Label("Move down", systemImage: "arrow.down") }
+                                }
                                 if lib.recents.contains(ch.id) { Button("Remove from recently watched") { lib.removeRecent(ch.id) } }
                             }
                     }

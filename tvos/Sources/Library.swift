@@ -18,6 +18,8 @@ final class Library: ObservableObject {
     @Published var loading: String?
     @Published var toast: String?
     @Published private(set) var favs: Set<String> = []
+    @Published private(set) var favList: [String] = []      // favourites in the user's order
+    @Published private(set) var layout = GroupLayout()      // categories hidden / moved on this TV (active playlist)
     @Published private(set) var recents: [String] = []
 
     private var catalogs: [String: Catalog] = [:]
@@ -37,7 +39,8 @@ final class Library: ObservableObject {
         started = true
         if let d = defaults.data(forKey: "sources"), let s = try? JSONDecoder().decode([Source].self, from: d) { sources = s }
         activeId = defaults.string(forKey: "activeSource")
-        favs = Set(defaults.stringArray(forKey: "favs") ?? [])
+        favList = defaults.stringArray(forKey: "favs") ?? []
+        favs = Set(favList)
         recents = defaults.stringArray(forKey: "recents") ?? []
         // test hook for the simulator (CI): -demoServer http://127.0.0.1:9191
         if sources.isEmpty, let demo = defaults.string(forKey: "demoServer"), !demo.isEmpty {
@@ -143,7 +146,8 @@ final class Library: ObservableObject {
         guard let s = active, let cat = catalogs[s.id] else {
             channels = []; byGroup = [:]; byId = [:]; groups = []; version += 1; return
         }
-        let hidden = Set(s.hiddenLive)
+        layout = loadLayout(s.id)
+        let hidden = Set(s.hiddenLive).union(layout.hidden)
         var list: [Channel] = []
         list.reserveCapacity(cat.channels.count)
         var bg: [String: [Channel]] = [:]
@@ -154,12 +158,13 @@ final class Library: ObservableObject {
         // website order first, then the provider's, then anything else in order of appearance
         var order: [String] = []
         var seen = Set<String>()
-        for g in s.orderLive + cat.groupOrder where !seen.contains(g) && bg[g] != nil { seen.insert(g); order.append(g) }
+        for g in layout.order + s.orderLive + cat.groupOrder where !seen.contains(g) && bg[g] != nil { seen.insert(g); order.append(g) }
         for c in list where !seen.contains(c.group) { seen.insert(c.group); order.append(c.group) }
         channels = list
         byGroup = bg
         byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        groups = [GroupInfo(name: Self.favGroup, count: list.filter { favs.contains($0.id) }.count),
+        allGroups = order
+        groups = [GroupInfo(name: Self.favGroup, count: favList.filter { byId[$0] != nil }.count),
                   GroupInfo(name: Self.recentGroup, count: recents.filter { byId[$0] != nil }.count),
                   GroupInfo(name: Self.allGroup, count: list.count)]
             + order.map { GroupInfo(name: $0, count: bg[$0]?.count ?? 0) }
@@ -168,7 +173,7 @@ final class Library: ObservableObject {
 
     func channels(in group: String) -> [Channel] {
         switch group {
-        case Self.favGroup: return channels.filter { favs.contains($0.id) }
+        case Self.favGroup: return favList.compactMap { byId[$0] }
         case Self.recentGroup: return recents.compactMap { byId[$0] }
         case Self.allGroup: return channels
         default: return byGroup[group] ?? []
@@ -178,10 +183,61 @@ final class Library: ObservableObject {
     // MARK: favourites / recents
     func isFav(_ id: String) -> Bool { favs.contains(id) }
     func toggleFav(_ id: String) {
-        if favs.contains(id) { favs.remove(id) } else { favs.insert(id) }
-        defaults.set(Array(favs), forKey: "favs")
+        if favs.contains(id) { favList.removeAll { $0 == id } } else { favList.append(id) }
+        saveFavs()
+    }
+    /// Move a favourite: -1 up, +1 down, nil to the top (among the active playlist's favourites)
+    func moveFav(_ id: String, by step: Int?) {
+        let visible = favList.filter { byId[$0] != nil }
+        guard let i = visible.firstIndex(of: id) else { return }
+        let target: Int
+        if let step { target = i + step; guard visible.indices.contains(target) else { return } } else { target = 0 }
+        guard target != i else { return }
+        // swap with / insert before the neighbour in the full list, so other playlists' favourites keep their places
+        let anchor = visible[target]
+        favList.removeAll { $0 == id }
+        let at = favList.firstIndex(of: anchor) ?? 0
+        favList.insert(id, at: target > i ? at + 1 : at)
+        saveFavs()
+    }
+    private func saveFavs() {
+        favs = Set(favList)
+        defaults.set(favList, forKey: "favs")
         rebuild()
     }
+
+    // MARK: categories arranged on this TV (on top of what the website sets)
+    private(set) var allGroups: [String] = []
+    private func loadLayout(_ sourceId: String) -> GroupLayout {
+        guard let d = defaults.data(forKey: "layout.\(sourceId)"), let l = try? JSONDecoder().decode(GroupLayout.self, from: d) else { return GroupLayout() }
+        return l
+    }
+    private func saveLayout(_ l: GroupLayout) {
+        guard let s = active else { return }
+        if let d = try? JSONEncoder().encode(l) { defaults.set(d, forKey: "layout.\(s.id)") }
+        rebuild()
+    }
+    func hideGroup(_ g: String) {
+        var l = layout
+        if !l.hidden.contains(g) { l.hidden.append(g) }
+        saveLayout(l)
+        show("“\(displayGroup(g))” hidden. Show it again in Settings.")
+    }
+    func showGroup(_ g: String) { var l = layout; l.hidden.removeAll { $0 == g }; saveLayout(l) }
+    func showAllGroups() { var l = layout; l.hidden = []; saveLayout(l) }
+    /// Move a category: -1 up, +1 down, nil to the top
+    func moveGroup(_ g: String, by step: Int?) {
+        var list = allGroups
+        guard let i = list.firstIndex(of: g) else { return }
+        let target = step.map { i + $0 } ?? 0
+        guard list.indices.contains(target), target != i else { return }
+        list.remove(at: i)
+        list.insert(g, at: target)
+        var l = layout
+        l.order = list          // the whole order is kept, so it stays put even if the website order changes
+        saveLayout(l)
+    }
+    func resetGroupOrder() { var l = layout; l.order = []; saveLayout(l) }
     func addRecent(_ id: String) {
         recents = [id] + recents.filter { $0 != id }
         if recents.count > 40 { recents = Array(recents.prefix(40)) }

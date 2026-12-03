@@ -27,6 +27,30 @@ struct SettingsView: View {
                         }
                     }
                 }
+                section("Channel categories") {
+                    Text("On the Live tab, hold OK on a category to move or hide it, and hold OK on a favorite to reorder it. These changes are kept on this Apple TV, for \(lib.active?.name ?? "this playlist").")
+                        .font(.system(size: 24)).foregroundStyle(Theme.text2)
+                    if lib.layout.hidden.isEmpty {
+                        Text("No categories hidden on this TV.").font(.system(size: 24)).foregroundStyle(Theme.muted)
+                    } else {
+                        ForEach(lib.layout.hidden, id: \.self) { g in
+                            HStack(spacing: 20) {
+                                Image(systemName: "eye.slash").foregroundStyle(Theme.muted)
+                                Text(displayGroup(g)).font(.system(size: 26, weight: .semibold)).lineLimit(1)
+                                Spacer()
+                                Button("Show again") { lib.showGroup(g) }.buttonStyle(PillStyle())
+                            }
+                            .focusSection()
+                        }
+                    }
+                    HStack(spacing: 20) {
+                        Button("Show all categories") { lib.showAllGroups() }.buttonStyle(PillStyle()).disabled(lib.layout.hidden.isEmpty)
+                        Button("Reset category order") { lib.resetGroupOrder(); lib.show("Category order reset") }.buttonStyle(PillStyle()).disabled(lib.layout.order.isEmpty)
+                    }
+                    if let n = lib.active?.hiddenLive.count, n > 0 {
+                        Text("\(n) more hidden on the Lumora website (change those there).").font(.system(size: 22)).foregroundStyle(Theme.muted)
+                    }
+                }
                 section("Recently watched") {
                     HStack(spacing: 20) {
                         Text(lib.recents.isEmpty ? "The list is empty" : "\(lib.recents.count) channel\(lib.recents.count == 1 ? "" : "s") in the list").font(.system(size: 26)).foregroundStyle(Theme.text2)

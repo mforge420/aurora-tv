@@ -15,10 +15,15 @@ struct FullPlayerView: View {
     @State private var paused = false
     @State private var recentsOpen = false
     @State private var recentSel = 0
+    @State private var rowFavs = false                          // the ◀▶ row shows favourites instead of recents
     @State private var recentNow: [String: Programme] = [:]     // what's on now, per recent channel
     @StateObject private var trackMenu = TrackMenu()
 
     private var recentList: [Channel] { lib.channels(in: Library.recentGroup) }
+    private var rowList: [Channel] { lib.channels(in: rowFavs ? Library.favGroup : Library.recentGroup) }
+    /// On the favourites row, a first tile adds the channel being watched
+    private var addTile: Channel? { rowFavs ? pc.current.flatMap { lib.isFav($0.id) ? nil : $0 } : nil }
+    private var rowCount: Int { rowList.count + (addTile == nil ? 0 : 1) }
 
     private var showBanner: Bool { pinned || now < bannerUntil }
 
@@ -41,7 +46,7 @@ struct FullPlayerView: View {
                 TrackPanel(audio: trackMenu.audio, subs: trackMenu.subs, audioSel: trackMenu.audioSel, subSel: trackMenu.subSel, column: trackMenu.column, row: trackMenu.row)
                     .transition(.opacity)
             } else if recentsOpen {
-                RecentsRow(channels: recentList, selected: recentSel, current: pc.current?.id, onNow: recentNow, now: now)
+                RecentsRow(channels: rowList, selected: recentSel, current: pc.current?.id, onNow: recentNow, now: now, favorites: rowFavs, addTile: addTile)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if showBanner, let ch = pc.current {
                 InfoBanner(channel: ch, progs: progs, now: now, paused: paused, tags: pc.streamTags())
@@ -76,17 +81,8 @@ struct FullPlayerView: View {
         case .upArrow: pc.zap(-1); paused = false; flash()
         case .downArrow: pc.zap(1); paused = false; flash()
         case .leftArrow, .rightArrow:
-            let list = recentList
-            guard list.count > 0 else { flash(); return true }
-            // start on the channel watched before this one, for a quick flip back
-            recentSel = list.first?.id == pc.current?.id && list.count > 1 ? 1 : 0
-            recentsOpen = true
-            Task {
-                let t = Date()
-                for ch in list where recentNow[ch.id].map({ $0.stop <= t }) ?? true {
-                    if let p = await lib.programmes(for: ch).first(where: { $0.start <= t && $0.stop > t }) { recentNow[ch.id] = p }
-                }
-            }
+            guard pc.current != nil || !recentList.isEmpty else { flash(); return true }
+            openRow(favorites: recentList.isEmpty)
         case .select:
             // OK shows the info; OK again opens audio & subtitles
             if showBanner { Task { await trackMenu.show(pc) } } else { pinned = true }
@@ -103,20 +99,47 @@ struct FullPlayerView: View {
         return true
     }
 
+    private func openRow(favorites: Bool) {
+        rowFavs = favorites
+        let list = rowList
+        // recents start on the channel watched before this one, for a quick flip back; favourites on the one playing
+        if favorites { recentSel = (addTile == nil ? 0 : 1) + (list.firstIndex { $0.id == pc.current?.id } ?? 0) }
+        else { recentSel = list.first?.id == pc.current?.id && list.count > 1 ? 1 : 0 }
+        recentSel = min(recentSel, max(0, rowCount - 1))
+        recentsOpen = true
+        Task {
+            let t = Date()
+            for ch in list where recentNow[ch.id].map({ $0.stop <= t }) ?? true {
+                if let p = await lib.programmes(for: ch).first(where: { $0.start <= t && $0.stop > t }) { recentNow[ch.id] = p }
+            }
+        }
+    }
+
     private func handleRecents(_ type: UIPress.PressType) -> Bool {
-        let list = recentList
+        let list = rowList
+        let offset = addTile == nil ? 0 : 1
+        let i = recentSel - offset            // index in list (-1 = the "add" tile)
         switch type {
         case .leftArrow: recentSel = max(0, recentSel - 1)
-        case .rightArrow: recentSel = min(max(0, list.count - 1), recentSel + 1)
+        case .rightArrow: recentSel = min(max(0, rowCount - 1), recentSel + 1)
+        case .upArrow, .downArrow: openRow(favorites: !rowFavs)
         case .select:
-            if list.indices.contains(recentSel) { let ch = list[recentSel]; recentsOpen = false; if ch.id != pc.current?.id { pc.jump(to: ch); paused = false }; flash() }
-        case .playPause:   // remove the highlighted channel from the list
-            if list.indices.contains(recentSel) {
-                lib.removeRecent(list[recentSel].id)
-                let n = recentList.count
+            if i == -1, let ch = addTile {
+                lib.toggleFav(ch.id)
+                lib.show("★ \(ch.name) added to favorites")
+                recentSel = list.count          // now the last tile (no add tile any more)
+            } else if list.indices.contains(i) {
+                let ch = list[i]; recentsOpen = false
+                if ch.id != pc.current?.id { pc.jump(to: ch); paused = false }
+                flash()
+            }
+        case .playPause:   // remove the highlighted channel from this row
+            if list.indices.contains(i) {
+                if rowFavs { lib.toggleFav(list[i].id) } else { lib.removeRecent(list[i].id) }
+                let n = rowCount
                 if n == 0 { recentsOpen = false } else { recentSel = min(recentSel, n - 1) }
             }
-        case .menu, .upArrow, .downArrow: recentsOpen = false
+        case .menu: recentsOpen = false
         default: return false
         }
         return true
@@ -130,19 +153,42 @@ struct RecentsRow: View {
     let current: String?
     var onNow: [String: Programme] = [:]
     var now = Date()
+    var favorites = false
+    var addTile: Channel? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let offset = addTile == nil ? 0 : 1
+        return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 16) {
-                Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.accent)
-                Text("Recent channels").font(.system(size: 30, weight: .heavy))
+                tab("Recent channels", icon: "clock.arrow.circlepath", on: !favorites)
+                tab("Favorites", icon: "star.fill", on: favorites)
                 Spacer()
-                Text("◀ ▶ browse · OK watch · Play/Pause remove · Menu close").font(.system(size: 20)).foregroundStyle(Theme.muted)
+                Text("◀ ▶ browse · ▲▼ recent / favorites · OK watch · Play/Pause remove · Menu close").font(.system(size: 20)).foregroundStyle(Theme.muted)
+            }
+            if channels.isEmpty && addTile == nil {
+                Text(favorites ? "No favorites yet" : "No recent channels").font(.system(size: 26)).foregroundStyle(Theme.text2).frame(height: 230)
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 22) {
-                        ForEach(Array(channels.enumerated()), id: \.element.id) { i, ch in
+                        if let ch = addTile {
+                            VStack(spacing: 10) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.06)).frame(width: 200, height: 112)
+                                    Image(systemName: "star.fill").font(.system(size: 50)).foregroundStyle(Theme.accent)
+                                }
+                                Text("Add to favorites").font(.system(size: 21, weight: .semibold)).lineLimit(1).frame(width: 220)
+                                Text(ch.name).font(.system(size: 19)).foregroundStyle(Theme.text2).lineLimit(1).frame(width: 220)
+                                Text("Watching now").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.accent)
+                            }
+                            .padding(16)
+                            .background(RoundedRectangle(cornerRadius: 20).fill(selected == 0 ? Color.white.opacity(0.22) : Color.white.opacity(0.07)))
+                            .overlay(RoundedRectangle(cornerRadius: 20).stroke(selected == 0 ? Theme.accent : .clear, lineWidth: 4))
+                            .scaleEffect(selected == 0 ? 1.06 : 1)
+                            .id(0)
+                        }
+                        ForEach(Array(channels.enumerated()), id: \.element.id) { j, ch in
+                            let i = j + offset
                             VStack(spacing: 10) {
                                 ChannelLogo(channel: ch, width: 200, height: 112)
                                 Text(ch.name).font(.system(size: 21, weight: .semibold)).lineLimit(1).frame(width: 220)
@@ -167,11 +213,19 @@ struct RecentsRow: View {
                 }
                 .onChange(of: selected) { _, s in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(s, anchor: .center) } }
                 .onAppear { proxy.scrollTo(selected, anchor: .center) }
+                .onChange(of: favorites) { proxy.scrollTo(selected, anchor: .center) }
             }
         }
         .padding(.horizontal, 70).padding(.top, 40).padding(.bottom, 50)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(LinearGradient(colors: [.clear, hex(0x04103C, 0.9), hex(0x04103C, 0.97)], startPoint: .top, endPoint: .bottom))
+    }
+
+    private func tab(_ title: String, icon: String, on: Bool) -> some View {
+        Label(title, systemImage: icon).font(.system(size: on ? 30 : 24, weight: .heavy))
+            .foregroundStyle(on ? .white : Theme.muted)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            .background(Capsule().fill(on ? Theme.accent.opacity(0.3) : .clear))
     }
 }
 
@@ -233,7 +287,7 @@ struct InfoBanner: View {
             Spacer(minLength: 10)
             VStack(alignment: .trailing, spacing: 10) {
                 Text(clock(now)).font(.system(size: 46, weight: .bold)).monospacedDigit()
-                Text("▲▼ channels · ◀▶ recent · OK info · OK twice: audio & subtitles").font(.system(size: 19)).foregroundStyle(Theme.muted)
+                Text("▲▼ channels · ◀▶ recent & favorites · OK info · OK twice: audio & subtitles").font(.system(size: 19)).foregroundStyle(Theme.muted)
                 Text("Play/Pause · Menu back").font(.system(size: 19)).foregroundStyle(Theme.muted)
             }
         }
