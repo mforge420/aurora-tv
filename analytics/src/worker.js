@@ -281,6 +281,9 @@ async function collect(req, env) {
 const AD_MEDIUMS = ['cpc', 'ppc', 'cpm', 'paid', 'paidsearch', 'paid_search', 'paid-search', 'paidsocial', 'paid_social', 'paid-social', 'display', 'ads', 'ad', 'banner'];
 const AD_HOSTS = ['doubleclick', 'googleads', 'googlesyndication', 'syndicatedsearch', 'adservice', 'taboola', 'outbrain', 'mgid', 'criteo', 'adnxs', 'adsterra', 'propellerads'];
 const SEARCH_NAMES = ['google', 'bing', 'yahoo', 'duckduckgo', 'yandex', 'baidu', 'ecosia', 'startpage', 'qwant', 'ask', 'naver', 'aol', 'seznam', 'msn'];
+const EMAIL_MEDIUMS = ['email', 'e-mail', 'newsletter', 'mail'];
+const EMAIL_NAMES = ['beehiiv', 'mailchimp', 'substack', 'convertkit', 'kit', 'mailerlite', 'klaviyo', 'sendinblue', 'brevo', 'aweber', 'getresponse',
+  'constantcontact', 'campaign-archive', 'mail', 'outlook', 'newsletter', 'flodesk', 'buttondown', 'ghost', 'moosend', 'omnisend'];
 const SOCIAL_NAMES = ['facebook', 'instagram', 'linkedin', 'pinterest', 'reddit', 'youtube', 'tiktok', 'whatsapp', 'telegram', 'snapchat', 'quora', 'tumblr', 'twitter', 'threads', 'messenger'];
 const SOCIAL_HOSTS = ['t.co', 'x.com', 'fb.me', 'fb.com', 'lnkd.in', 'youtu.be', 'wa.me', 't.me', 'vk.com', 'ok.ru'];
 // a name matches name.tld, sub.name.tld and a campaign-only source "(name…)"; a host matches itself and its subdomains.
@@ -290,6 +293,7 @@ const byName = (e) => `(ref_domain LIKE '${e}.%' OR ref_domain LIKE '%.${e}.%' O
 const byHost = (e) => `(ref_domain = '${e}' OR ref_domain LIKE '%.${e}')`;
 const SOURCE_SQL = `CASE
   WHEN lower(utm_medium) IN (${AD_MEDIUMS.map((m) => `'${m}'`).join(', ')}) OR ${anyOf(AD_HOSTS.map((e) => `instr(ref_domain, '${e}') > 0`))} THEN 'Advertising'
+  WHEN lower(utm_medium) IN (${EMAIL_MEDIUMS.map((m) => `'${m}'`).join(', ')}) OR ${anyOf(EMAIL_NAMES.map(byName))} THEN 'Newsletter'
   WHEN search IS NOT NULL OR ${anyOf([...SEARCH_NAMES.map(byName), byHost('search.brave.com')])} THEN 'Searches'
   WHEN ${anyOf([...SOCIAL_NAMES.map(byName), ...SOCIAL_HOSTS.map(byHost)])} THEN 'Social media'
   WHEN ref_domain IS NOT NULL AND ref_domain <> '' THEN 'Links'
@@ -313,22 +317,44 @@ function range(url) {
   const tz = Math.max(-14 * HOUR, Math.min(14 * HOUR, int(url.searchParams.get('tz'), 0))); // ms east of UTC
   return { from, to: Math.max(to, from + 1), tz };
 }
-// optional drill-down filter (?f=country&v=US) on visits. Suspected bots are left out unless ?bots=1.
-function visitFilter(url) {
+// Filters on visits. ?flt=[{"f":"country","op":"is","v":["TT","JM"]},…] (all must match); the older ?f=…&v=… still works.
+// op: is (any of the values), not (none of them), contains (any of them, as text). Suspected bots are left out unless ?bots=1.
+const FILTER_OPS = new Set(['is', 'not', 'contains']);
+function parseFilters(url) {
+  let list = [];
+  try { const j = JSON.parse(url.searchParams.get('flt') || '[]'); if (Array.isArray(j)) list = j; } catch {}
   const f = url.searchParams.get('f'), v = url.searchParams.get('v');
-  const bots = url.searchParams.get('bots') === '1' || f === 'bot_network' ? 1 : 0;
-  if (!f || v == null) return { sql: '', args: [], bots };
-  if (VISIT_DIMS[f]) return { sql: ` AND ${VISIT_DIMS[f]} = ?`, args: [v], bots, on: true };
-  if (f === 'vid') return { sql: ' AND vid = ?', args: [v], bots, on: true };
-  if (HIT_DIMS[f]) {
-    // visits that include this page/link: the matching hits are looked up once (index hits_url), not once per visit,
-    // within the range plus the comparison window and a day for visits that run past the end
-    const { from, to } = range(url);
-    const lo = Math.min(from, int(url.searchParams.get('cfrom'), from)) - DAY, hi = Math.max(to, int(url.searchParams.get('cto'), to)) + DAY;
-    return { sql: ` AND id IN (SELECT visit_id FROM hits WHERE site_id = ? AND ${HIT_DIMS[f][1]} = ? AND type = ? AND ts >= ? AND ts < ?)`,
-      args: [int(url.searchParams.get('site')), v, HIT_DIMS[f][0], lo, hi], bots, on: true };
+  if (f && v != null) list.push({ f, op: 'is', v: [v] });
+  return list.slice(0, 8).map((x) => ({ f: String(x?.f || ''), op: FILTER_OPS.has(x?.op) ? x.op : 'is',
+    v: (Array.isArray(x?.v) ? x.v : [x?.v]).filter((y) => y != null && y !== '').slice(0, 30).map((y) => String(y).slice(0, 500)) }))
+    .filter((x) => x.v.length && (VISIT_DIMS[x.f] || HIT_DIMS[x.f] || x.f === 'vid'));
+}
+const likeArg = (v) => '%' + v.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+function visitFilter(url) {
+  const list = parseFilters(url);
+  const bots = url.searchParams.get('bots') === '1' || list.some((x) => x.f === 'bot_network' && x.op !== 'not') ? 1 : 0;
+  if (!list.length) return { sql: '', args: [], bots };
+  const { from, to } = range(url);
+  // hits are looked up within the range plus the comparison window, and a day for visits that run past the end
+  const lo = Math.min(from, int(url.searchParams.get('cfrom'), from)) - DAY, hi = Math.max(to, int(url.searchParams.get('cto'), to)) + DAY;
+  const site = int(url.searchParams.get('site'));
+  let sql = '', args = [];
+  for (const { f, op, v } of list) {
+    const marks = v.map(() => '?').join(', ');
+    const like = (e) => '(' + v.map(() => `${e} LIKE ? ESCAPE '\\'`).join(' OR ') + ')';
+    if (HIT_DIMS[f]) { // visits that include (or never include) a matching page/link; matching hits are found once (index hits_url)
+      const [type, col] = HIT_DIMS[f];
+      const cond = op === 'contains' ? like(col) : `${col} IN (${marks})`;
+      sql += ` AND id ${op === 'not' ? 'NOT IN' : 'IN'} (SELECT visit_id FROM hits WHERE site_id = ? AND ${cond} AND type = ? AND ts >= ? AND ts < ?)`;
+      args.push(site, ...(op === 'contains' ? v.map(likeArg) : v), type, lo, hi);
+      continue;
+    }
+    const e = f === 'vid' ? 'vid' : VISIT_DIMS[f];
+    if (op === 'contains') { sql += ' AND ' + like(e); args.push(...v.map(likeArg)); }
+    else if (op === 'not') { sql += ` AND (${e} IS NULL OR ${e} NOT IN (${marks}))`; args.push(...v); }
+    else { sql += ` AND ${e} IN (${marks})`; args.push(...v); }
   }
-  return { sql: '', args: [], bots };
+  return { sql, args, bots, on: true };
 }
 
 // ------------------------------------------------------------------ daily summaries
@@ -337,7 +363,7 @@ function visitFilter(url) {
 // from there and only count the rest (normally today) from raw visits.
 const ROLL_VISIT = Object.keys(VISIT_DIMS).filter((k) => k !== 'ip');
 // bump when a summarised report changes (the stored value is what is live; the source grouping was only rewritten, not changed)
-const ROLL_VERSION = '2:' + ROLL_VISIT.join(',') + ':1487';
+const ROLL_VERSION = '3:' + ROLL_VISIT.join(','); // 3: Newsletter channel
 const ALL_DIMS = ['_total', '_pt', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
 const DIMS_IN = ALL_DIMS.map((d) => `'${d}'`).join(', ');
 const SETTLE = 2 * HOUR; // a day is summarised once its last visits can no longer change
@@ -592,6 +618,24 @@ async function handleAdmin(req, env, path, url) {
   }
 
   if (path === '/api/import/clicky' && req.method === 'POST') return importClicky(req, env);
+
+  // saved filter sets ("segments")
+  if (path === '/api/segments' && req.method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT id, name, filters FROM segments WHERE site_id = ? ORDER BY name').bind(int(q('site'))).all();
+    return json({ segments: results.map((r) => ({ ...r, filters: JSON.parse(r.filters) })) });
+  }
+  if (path === '/api/segments' && req.method === 'POST') {
+    const b = await body(req);
+    const name = str(b.name, 80), site = int(b.site);
+    const filters = parseFilters(new URL('http://x/?flt=' + encodeURIComponent(JSON.stringify(b.filters || []))));
+    if (!name || !site || !filters.length) return err(400, 'A name and at least one filter are needed');
+    await env.DB.prepare('INSERT INTO segments (site_id, name, filters, created) VALUES (?, ?, ?, ?)').bind(site, name, JSON.stringify(filters), now()).run();
+    return json({ ok: true });
+  }
+  if ((m = path.match(/^\/api\/segments\/(\d+)$/)) && req.method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM segments WHERE id = ?').bind(int(m[1])).run();
+    return json({ ok: true });
+  }
 
   const siteId = int(q('site'));
   if (!siteId) return err(400, 'site is required');

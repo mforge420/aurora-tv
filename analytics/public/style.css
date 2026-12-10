@@ -263,3 +263,35 @@ button.sstat { cursor: pointer; } button.sstat:hover { background: var(--surface
 .compare-controls > select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
 .compare-dates { display: inline-flex; gap: 6px; align-items: center; }
 .compare-dates input { padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+/* filters */
+.filters { flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; }
+.chip-edit { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; width: auto !important; height: auto !important; border-radius: 0 !important; }
+.chip-edit:hover { background: none !important; text-decoration: underline; }
+.linkish { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 2px 4px; }
+.filter-wrap { position: relative; }
+.filter-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .15); padding: 14px; width: min(560px, 92vw); max-height: 75vh; overflow: auto; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 18px; }
+.fhead { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.fitem { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; font-size: 14px; color: var(--text); padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.fitem:hover, .fitem:focus-visible { background: var(--surface-2); }
+.segs { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+.seg-item { display: flex; align-items: center; }
+.seg-del { border: 0; background: none; color: var(--text-2); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
+.seg-del:hover { background: var(--surface-2); color: var(--bad); }
+.fitem.save { color: var(--accent); }
+.filter-dialog { border: 1px solid var(--border); border-radius: 14px; padding: 0; width: min(480px, 94vw); background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
+.filter-dialog::backdrop { background: rgb(0 0 0 / .35); }
+.filter-dialog form { display: grid; gap: 10px; padding: 18px; }
+.filter-dialog h3 { margin: 0; font-size: 16px; }
+.frow { display: flex; align-items: center; gap: 8px; }
+.frow.end { margin-top: 4px; }
+.filter-dialog select, .filter-dialog input[type=search] { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.fvalues { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.fvalue { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 14px; cursor: pointer; border-bottom: 1px solid var(--grid); }
+.fvalue:last-child { border-bottom: 0; }
+.fvalue:hover { background: var(--surface-2); }
+.fvalue .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fvalues > p { margin: 10px; }
+.filter-btn { display: inline-flex; align-items: center; gap: 6px; }

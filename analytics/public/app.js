@@ -60,7 +60,7 @@ const hideTip = () => { tip.hidden = true; };
 const state = {
   sites: [], site: +localStorage.getItem('vs_site') || 0,
   range: JSON.parse(localStorage.getItem('vs_range') || '{"preset":"7d"}'),
-  filter: null, // { f, v, label }
+  filters: [], // [{ f, op: 'is' | 'not' | 'contains', v: [values] }], all must match
   metric: 'visitors',
   compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | month | year | none
   match: localStorage.getItem('vs_match') || 'weekday', // weekday | date
@@ -96,7 +96,7 @@ function rangeBounds() {
 function qs(extra = {}) {
   const [from, to] = rangeBounds();
   const p = new URLSearchParams({ site: state.site, from, to, tz: -new Date().getTimezoneOffset() * 60e3, ...extra });
-  if (state.filter) { p.set('f', state.filter.f); p.set('v', state.filter.v); }
+  if (state.filters.length) p.set('flt', JSON.stringify(state.filters));
   if (state.bots) p.set('bots', '1');
   return p.toString();
 }
@@ -156,7 +156,7 @@ function render() {
   const header = h('header', { class: 'top' },
     h('div', { class: 'top-row' },
       h('a', { class: 'brand', href: '#/dashboard' }, h('img', { src: '/icon.svg', alt: '' }), 'Visitor Stats'),
-      state.sites.length ? h('select', { class: 'site-pick', 'aria-label': 'Website', onchange: (e) => { state.site = +e.target.value; localStorage.setItem('vs_site', state.site); state.filter = null; render(); } },
+      state.sites.length ? h('select', { class: 'site-pick', 'aria-label': 'Website', onchange: (e) => { state.site = +e.target.value; localStorage.setItem('vs_site', state.site); state.filters = []; render(); } },
         state.sites.map((s) => h('option', { value: s.id, selected: s.id === state.site }, s.name + ' — ' + s.domain))) : null,
       site ? h('a', { href: '#/live', style: 'text-decoration:none' }, online) : null,
       h('span', { class: 'spacer' }),
@@ -189,10 +189,110 @@ function filtersRow(onChange, { range = true } = {}) {
       row.append(h('span', { class: 'range-label' }, b - a <= DAY ? new Date(a).toLocaleDateString(undefined, o) : new Date(a).toLocaleDateString(undefined, o) + ' – ' + new Date(b - 1).toLocaleDateString(undefined, o)));
     }
   }
-  row.append(h('span', { class: 'spacer' }), botToggle());
-  if (state.filter) row.append(h('span', { class: 'chip' }, 'Only visits with ', h('b', {}, state.filter.label),
-    h('button', { 'aria-label': 'Clear filter', onclick: () => { state.filter = null; render(); } }, '×')));
+  row.append(h('span', { class: 'spacer' }), filterButton(), botToggle());
+  if (state.filters.length) row.append(h('div', { class: 'chips' }, state.filters.map((x, i) =>
+    h('span', { class: 'chip' }, h('button', { class: 'chip-edit', title: 'Change this filter', onclick: () => editFilter(x.f, i) },
+      FILTER_NAMES[x.f] || x.f, ' ', h('span', { class: 'muted' }, OP_NAMES[x.op]), ' ', h('b', {}, x.v.map((v) => label(x.f, v)).join(' or '))),
+      h('button', { 'aria-label': 'Remove filter', onclick: () => { state.filters.splice(i, 1); render(); } }, '×'))),
+    state.filters.length > 1 ? h('button', { class: 'linkish', onclick: () => { state.filters = []; render(); } }, 'Clear all') : null));
   return row;
+}
+
+// ------------------------------------------------------------------ filters
+const FILTER_GROUPS = [
+  ['Page', [['pages', 'Page'], ['landing', 'Entry page'], ['exit_page', 'Exit page'], ['titles', 'Page title']]],
+  ['Acquisition', [['source', 'Channel'], ['ref_domain', 'Referrer site'], ['referrer', 'Referrer page'], ['search', 'Search terms'], ['utm_campaign', 'Campaign'], ['utm_source', 'Campaign source'], ['utm_medium', 'Campaign medium']]],
+  ['Location', [['country', 'Country'], ['region', 'Region'], ['city', 'City'], ['lang', 'Language'], ['org', 'Network']]],
+  ['Device', [['device', 'Device type'], ['browser', 'Browser'], ['os', 'Operating system'], ['screen', 'Screen size']]],
+  ['Behaviour', [['events', 'Event'], ['outbound', 'Outbound link'], ['downloads', 'Download'], ['returning', 'New or returning']]],
+];
+const FILTER_NAMES = Object.fromEntries(FILTER_GROUPS.flatMap(([, x]) => x));
+Object.assign(FILTER_NAMES, { bot_network: 'Cloud network', browser_version: 'Browser version', os_version: 'OS version', locale: 'Locale', ip: 'IP address', vid: 'Visitor' });
+const OP_NAMES = { is: 'is', not: 'is not', contains: 'contains' };
+const CODED = new Set(['country', 'device', 'returning', 'source', 'lang']); // values are fixed codes: no "contains"
+// adds a filter or replaces the one on the same report
+function addFilter(kind, values, op = 'is') {
+  const i = state.filters.findIndex((x) => x.f === kind);
+  const x = { f: kind, op, v: values };
+  if (i >= 0) state.filters[i] = x; else state.filters.push(x);
+}
+function searchIcon() {
+  const i = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' });
+  i.append(svg('circle', { cx: 7, cy: 7, r: 4.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6 }),
+    svg('path', { d: 'M10.5 10.5 14 14', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }));
+  return i;
+}
+function filterButton() {
+  const pop = h('div', { class: 'filter-pop', hidden: true });
+  const close = () => { pop.hidden = true; document.removeEventListener('pointerdown', outside, true); };
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  const open = async () => {
+    if (!pop.hidden) return close();
+    pop.hidden = false; document.addEventListener('pointerdown', outside, true);
+    const segs = h('div', { class: 'fgroup segs' }, h('div', { class: 'fhead' }, 'Segments'), h('div', { class: 'muted small' }, 'Loading…'));
+    pop.replaceChildren(h('div', { class: 'fgrid' }, FILTER_GROUPS.map(([g, items]) => h('div', { class: 'fgroup' }, h('div', { class: 'fhead' }, g),
+      items.map(([k, nm]) => h('button', { class: 'fitem', onclick: () => { close(); editFilter(k); } }, nm))))), segs);
+    try {
+      const { segments } = await api('/api/segments?site=' + state.site);
+      segs.replaceChildren(h('div', { class: 'fhead' }, 'Segments'),
+        ...segments.map((sg) => h('div', { class: 'seg-item' },
+          h('button', { class: 'fitem', title: sg.filters.map((x) => `${FILTER_NAMES[x.f] || x.f} ${OP_NAMES[x.op]} ${x.v.join(' or ')}`).join(' and '),
+            onclick: () => { close(); state.filters = sg.filters; render(); } }, sg.name),
+          h('button', { class: 'seg-del', 'aria-label': 'Delete segment ' + sg.name, onclick: async () => {
+            if (!confirm(`Delete the segment “${sg.name}”?`)) return;
+            await api('/api/segments/' + sg.id, { method: 'DELETE' }); close(); open(); } }, '×'))),
+        segments.length ? '' : h('div', { class: 'muted small' }, 'None saved yet. Set some filters, then save them here.'),
+        state.filters.length ? h('button', { class: 'fitem save', onclick: async () => {
+          const name = prompt('Name for this segment (it saves the filters in use now):');
+          if (!name) return;
+          await api('/api/segments', { method: 'POST', body: JSON.stringify({ site: state.site, name, filters: state.filters }) }); close();
+        } }, '+ Save current filters as a segment') : '');
+    } catch (e) { segs.replaceChildren(h('div', { class: 'err small' }, e.message)); }
+  };
+  const wrap = h('div', { class: 'filter-wrap' }, h('button', { class: 'btn filter-btn', 'aria-haspopup': 'true', onclick: open },
+    searchIcon(), 'Filter'), pop);
+  return wrap;
+}
+// dialog to pick values for one report; i = index of the filter being changed
+async function editFilter(kind, i = state.filters.findIndex((x) => x.f === kind)) {
+  const cur = i >= 0 ? state.filters[i] : { f: kind, op: 'is', v: [] };
+  const chosen = new Set(cur.v);
+  const opSel = h('select', { 'aria-label': 'Match' }, ['is', 'not', ...(CODED.has(kind) ? [] : ['contains'])].map((o) => h('option', { value: o, selected: o === cur.op }, OP_NAMES[o])));
+  const search = h('input', { type: 'search', placeholder: CODED.has(kind) ? 'Search' : 'Search, or type a value and press Enter', autocomplete: 'off' });
+  const list = h('div', { class: 'fvalues' }, h('p', { class: 'muted small' }, 'Loading…'));
+  const picked = h('div', { class: 'chips' });
+  const showPicked = () => picked.replaceChildren(...[...chosen].map((v) => h('span', { class: 'chip' }, label(kind, v), h('button', { 'aria-label': 'Remove', onclick: () => { chosen.delete(v); showPicked(); draw(); } }, '×'))));
+  let rows = [];
+  const draw = () => {
+    const t = search.value.trim().toLowerCase();
+    const shown = rows.filter((r) => !t || String(r.k).toLowerCase().includes(t) || String(label(kind, r.k)).toLowerCase().includes(t)).slice(0, 60);
+    list.replaceChildren(...shown.map((r) => h('label', { class: 'fvalue' }, h('input', { type: 'checkbox', checked: chosen.has(r.k),
+      onchange: (e) => { if (e.target.checked) chosen.add(r.k); else chosen.delete(r.k); showPicked(); } }), h('span', { class: 'lbl' }, label(kind, r.k)), h('span', { class: 'muted' }, n(r.n)))),
+      shown.length ? '' : h('p', { class: 'muted small' }, rows.length ? 'No match in this period' + (CODED.has(kind) ? '.' : ': press Enter to use what you typed.') : 'Nothing in this period.'));
+  };
+  search.addEventListener('input', draw);
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = search.value.trim(); if (v && !CODED.has(kind)) { chosen.add(v); search.value = ''; showPicked(); draw(); } } });
+  const dlg = h('dialog', { class: 'filter-dialog' });
+  const done = (apply) => {
+    if (apply) {
+      if (search.value.trim() && !CODED.has(kind) && !chosen.size) chosen.add(search.value.trim());
+      if (i >= 0 && !chosen.size) state.filters.splice(i, 1);
+      else if (chosen.size) { const x = { f: kind, op: opSel.value, v: [...chosen] }; if (i >= 0) state.filters[i] = x; else state.filters.push(x); }
+    }
+    dlg.close(); dlg.remove(); if (apply) render();
+  };
+  dlg.append(h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); done(true); } },
+    h('h3', {}, 'Filter by ' + (FILTER_NAMES[kind] || kind).toLowerCase()),
+    h('div', { class: 'frow' }, h('span', {}, FILTER_NAMES[kind] || kind), opSel), picked, search, list,
+    h('div', { class: 'frow end' }, i >= 0 ? h('button', { type: 'button', class: 'btn', onclick: () => { chosen.clear(); done(true); } }, 'Remove filter') : null,
+      h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => done(false) }, 'Cancel'), h('button', { type: 'submit', class: 'btn primary' }, 'Apply'))));
+  dlg.addEventListener('cancel', () => dlg.remove());
+  document.body.append(dlg); dlg.showModal(); search.focus(); showPicked();
+  // values seen in this period, most visited first (other filters still apply, this one does not)
+  const saved = state.filters; state.filters = state.filters.filter((_, j) => j !== i);
+  try { rows = (await api('/api/list?' + qs({ kind, limit: 300 }))).rows; } catch (e) { list.replaceChildren(h('p', { class: 'err small' }, e.message)); }
+  finally { state.filters = saved; }
+  draw();
 }
 function botToggle() {
   return h('label', { class: 'bot-toggle', title: 'Visits from cloud-hosting networks (data centres) are usually bots. They are hidden unless this is on.' },
@@ -201,8 +301,7 @@ function botToggle() {
 }
 const isoDay = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function setFilter(kind, k) {
-  const name = DIMS[kind]?.col || kind;
-  state.filter = { f: kind, v: k, label: name + ': ' + label(kind, k) };
+  addFilter(kind, [k]);
   location.hash = '#/visitors';
   if (route().view === 'visitors') render();
 }
@@ -344,7 +443,7 @@ const SIMPLE_PANELS = [
 ];
 async function viewSimple(main) {
   const tabs = JSON.parse(localStorage.getItem('vs_simple_tabs') || '{}');
-  const pick = (kind, k) => { state.filter = { f: kind, v: k, label: (DIMS[kind]?.col || kind) + ': ' + label(kind, k) }; render(); };
+  const pick = (kind, k) => { addFilter(kind, [k]); render(); };
   const body = h('div', { class: 'simple' }, h('p', { class: 'loading' }, 'Loading…'));
   main.append(filtersRow(() => render()), body);
   let loadedAt = 0;

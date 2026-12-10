@@ -40,3 +40,5 @@ CREATE TABLE IF NOT EXISTS daily_state (site_id INTEGER NOT NULL, day INTEGER NO
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 -- finds the visits that include a page or link (filtering by a page) without scanning every hit
 CREATE INDEX IF NOT EXISTS hits_url ON hits (site_id, url, ts);
+-- saved filter sets
+CREATE TABLE IF NOT EXISTS segments (id INTEGER PRIMARY KEY AUTOINCREMENT, site_id INTEGER NOT NULL, name TEXT NOT NULL, filters TEXT NOT NULL, created INTEGER NOT NULL);
