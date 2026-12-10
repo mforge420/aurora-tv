@@ -318,8 +318,8 @@ function range(url) {
   return { from, to: Math.max(to, from + 1), tz };
 }
 // Filters on visits. ?flt=[{"f":"country","op":"is","v":["TT","JM"]},…] (all must match); the older ?f=…&v=… still works.
-// op: is (any of the values), not (none of them), contains (any of them, as text). Suspected bots are left out unless ?bots=1.
-const FILTER_OPS = new Set(['is', 'not', 'contains']);
+// op: is (any of the values), not (none of them), contains (any of them, as text), not_contains (none of them, as text). Suspected bots are left out unless ?bots=1.
+const FILTER_OPS = new Set(['is', 'not', 'contains', 'not_contains']);
 function parseFilters(url) {
   let list = [];
   try { const j = JSON.parse(url.searchParams.get('flt') || '[]'); if (Array.isArray(j)) list = j; } catch {}
@@ -332,7 +332,7 @@ function parseFilters(url) {
 const likeArg = (v) => '%' + v.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
 function visitFilter(url) {
   const list = parseFilters(url);
-  const bots = url.searchParams.get('bots') === '1' || list.some((x) => x.f === 'bot_network' && x.op !== 'not') ? 1 : 0;
+  const bots = url.searchParams.get('bots') === '1' || list.some((x) => x.f === 'bot_network' && (x.op === 'is' || x.op === 'contains')) ? 1 : 0;
   if (!list.length) return { sql: '', args: [], bots };
   const { from, to } = range(url);
   // hits are looked up within the range plus the comparison window, and a day for visits that run past the end
@@ -344,13 +344,15 @@ function visitFilter(url) {
     const like = (e) => '(' + v.map(() => `${e} LIKE ? ESCAPE '\\'`).join(' OR ') + ')';
     if (HIT_DIMS[f]) { // visits that include (or never include) a matching page/link; matching hits are found once (index hits_url)
       const [type, col] = HIT_DIMS[f];
-      const cond = op === 'contains' ? like(col) : `${col} IN (${marks})`;
-      sql += ` AND id ${op === 'not' ? 'NOT IN' : 'IN'} (SELECT visit_id FROM hits WHERE site_id = ? AND ${cond} AND type = ? AND ts >= ? AND ts < ?)`;
-      args.push(site, ...(op === 'contains' ? v.map(likeArg) : v), type, lo, hi);
+      const text = op === 'contains' || op === 'not_contains', neg = op === 'not' || op === 'not_contains';
+      const cond = text ? like(col) : `${col} IN (${marks})`;
+      sql += ` AND id ${neg ? 'NOT IN' : 'IN'} (SELECT visit_id FROM hits WHERE site_id = ? AND ${cond} AND type = ? AND ts >= ? AND ts < ?)`;
+      args.push(site, ...(text ? v.map(likeArg) : v), type, lo, hi);
       continue;
     }
     const e = f === 'vid' ? 'vid' : VISIT_DIMS[f];
     if (op === 'contains') { sql += ' AND ' + like(e); args.push(...v.map(likeArg)); }
+    else if (op === 'not_contains') { sql += ` AND (${e} IS NULL OR NOT ${like(e)})`; args.push(...v.map(likeArg)); }
     else if (op === 'not') { sql += ` AND (${e} IS NULL OR ${e} NOT IN (${marks}))`; args.push(...v); }
     else { sql += ` AND ${e} IN (${marks})`; args.push(...v); }
   }

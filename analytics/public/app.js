@@ -208,8 +208,8 @@ const FILTER_GROUPS = [
 ];
 const FILTER_NAMES = Object.fromEntries(FILTER_GROUPS.flatMap(([, x]) => x));
 Object.assign(FILTER_NAMES, { bot_network: 'Cloud network', browser_version: 'Browser version', os_version: 'OS version', locale: 'Locale', ip: 'IP address', vid: 'Visitor' });
-const OP_NAMES = { is: 'is', not: 'is not', contains: 'contains' };
-const CODED = new Set(['country', 'device', 'returning', 'source', 'lang']); // values are fixed codes: no "contains"
+const OP_NAMES = { is: 'is', not: 'is not', contains: 'contains', not_contains: 'does not contain' };
+const CODED = new Set(['country', 'device', 'returning', 'source', 'lang']); // values are fixed codes: no "contains" / "does not contain"
 // adds a filter or replaces the one on the same report
 function addFilter(kind, values, op = 'is') {
   const i = state.filters.findIndex((x) => x.f === kind);
@@ -257,7 +257,7 @@ function filterButton() {
 async function editFilter(kind, i = state.filters.findIndex((x) => x.f === kind)) {
   const cur = i >= 0 ? state.filters[i] : { f: kind, op: 'is', v: [] };
   const chosen = new Set(cur.v);
-  const opSel = h('select', { 'aria-label': 'Match' }, ['is', 'not', ...(CODED.has(kind) ? [] : ['contains'])].map((o) => h('option', { value: o, selected: o === cur.op }, OP_NAMES[o])));
+  const opSel = h('select', { 'aria-label': 'Match' }, ['is', 'not', ...(CODED.has(kind) ? [] : ['contains', 'not_contains'])].map((o) => h('option', { value: o, selected: o === cur.op }, OP_NAMES[o])));
   const search = h('input', { type: 'search', placeholder: CODED.has(kind) ? 'Search' : 'Search, or type a value and press Enter', autocomplete: 'off' });
   const list = h('div', { class: 'fvalues' }, h('p', { class: 'muted small' }, 'Loading…'));
   const picked = h('div', { class: 'chips' });
