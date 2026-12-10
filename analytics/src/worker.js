@@ -644,6 +644,8 @@ async function importClicky(req, env) {
   const b = await body(req);
   const siteId = int(b.site), cs = str(b.clickySite, 20), key = str(b.sitekey, 40), date = str(b.date, 10), page = Math.max(1, int(b.page, 1));
   const kind = b.kind === 'actions' ? 'actions' : 'visitors';
+  // gap mode: only visits that started inside [after, before), e.g. hours when tracking was down
+  const after = int(b.after, 0), before = int(b.before, 0), gap = after > 0 && before > after;
   if (!siteId || !/^\d+$/.test(cs) || !/^[A-Za-z0-9]{6,40}$/.test(key) || !/^\d{4}-\d\d-\d\d$/.test(date)) return err(400, 'Clicky site ID, sitekey and date are required');
   if (!(await env.DB.prepare('SELECT 1 FROM sites WHERE id = ?').bind(siteId).first())) return err(404, 'Unknown site');
   const form = new URLSearchParams({ site_id: cs, sitekey: key, type: kind === 'actions' ? 'actions-list' : 'visitors-list', date, limit: String(CLICKY_PAGE), page: String(page), output: 'json' });
@@ -658,6 +660,7 @@ async function importClicky(req, env) {
     for (const v of items) {
       if (!v.session_id || !v.time) continue;
       const start = int(v.time) * 1000;
+      if (gap && (start < after || start >= before)) continue;
       seen(start);
       const geo = str(v.geolocation, 200).split(',').map((x) => x.trim()).filter(Boolean);
       const countryName = geo.length ? geo[geo.length - 1] : '';
@@ -693,7 +696,9 @@ async function importClicky(req, env) {
       const url = type === 'pv' || type === 'dl' ? clickyPath(a.action_url) : str(a.action_url || a.action_title, 500);
       const dur = type === 'pv' && next ? Math.min(1800, Math.max(0, next - t)) : 0;
       const hid = `${siteId}:ck_${a.session_id}:${t}:${type}:${(url || '').slice(-40)}`;
-      stmts.push(env.DB.prepare('INSERT OR IGNORE INTO hits (id, visit_id, site_id, ts, type, url, title, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      // in gap mode only actions of the visits imported for the gap are kept
+      stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO hits (id, visit_id, site_id, ts, type, url, title, duration) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+        ${gap ? 'WHERE EXISTS (SELECT 1 FROM visits WHERE id = ?2)' : ''}`)
         .bind(hid, visitId, siteId, t * 1000, type, url || null, type === 'pv' ? str(a.action_title, 300) || null : null, dur));
       if (type === 'pv' && !exitSet.has(visitId)) { // newest page view of the session = exit page
         exitSet.add(visitId);

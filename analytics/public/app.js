@@ -738,6 +738,13 @@ function clickyImporter(site, back) {
   const cid = h('input', { value: saved?.clickySite || '', inputmode: 'numeric', placeholder: 'e.g. 12345678', required: true });
   const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'From Clicky → Preferences → Info', required: true });
   const since = h('input', { type: 'date', value: saved?.since || '' });
+  // gap mode: fill hours when tracking was down (for example while Cloudflare's daily limit was reached)
+  const gapOn = h('input', { type: 'checkbox', onchange: () => { gapBox.hidden = !gapOn.checked; sinceLbl.hidden = gapOn.checked; } });
+  const gapFrom = h('input', { type: 'datetime-local' }), gapTo = h('input', { type: 'datetime-local' });
+  const gapBox = h('div', { hidden: true, style: 'display:grid;gap:8px' },
+    h('label', {}, 'Missing from', gapFrom), h('label', {}, 'Missing until', gapTo),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Only visits that started in this window are imported, with their actions. Use the times between the last visit recorded before the gap and the first one after it.'));
+  const sinceLbl = h('label', {}, 'Go back no further than (optional)', since);
   const status = h('div', { class: 'import-status' });
   const msg = h('div', { class: 'err' });
   const go = h('button', { class: 'btn primary' }, saved?.next ? 'Resume import' : 'Start import');
@@ -747,6 +754,7 @@ function clickyImporter(site, back) {
   const form = h('form', { class: 'form', onsubmit: async (e) => {
     e.preventDefault(); msg.textContent = '';
     if (running) return;
+    if (gapOn.checked) return fillGap();
     running = true; go.disabled = true; stop.disabled = false;
     // newest day to import: the day before Visitor Stats' own first visit (or yesterday)
     const first = saved?.first || isoDay(addDays(startOfDay(site.first_tracked || Date.now()), -1));
@@ -779,9 +787,34 @@ function clickyImporter(site, back) {
       'Clicky only keeps these logs for a limited time on most plans, so the import stops when it runs out. Running it again never counts a visit twice. ',
       'Your sitekey is sent to Clicky through your own Worker and isn’t saved.'),
     h('label', {}, 'Clicky site ID', cid), h('label', {}, 'Clicky sitekey', key),
-    h('label', {}, 'Go back no further than (optional)', since),
+    h('label', { class: 'check' }, gapOn, ' Only fill a gap (hours when tracking was down)'), gapBox,
+    sinceLbl,
     status, msg,
     h('div', { style: 'display:flex;gap:8px' }, go, stop, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => { running = false; back(); } }, 'Close')));
+  async function fillGap() {
+    const a = new Date(gapFrom.value).getTime(), z = new Date(gapTo.value).getTime();
+    if (!(a < z)) { msg.textContent = 'Enter when the gap started and ended.'; return; }
+    if (z - a > 7 * DAY) { msg.textContent = 'Use the full import for gaps longer than a week.'; return; }
+    running = true; go.disabled = true; stop.disabled = false;
+    let visits = 0, actions = 0;
+    try {
+      // the actions of a visit can run past midnight, so the day after the gap is read for actions too
+      for (let day = startOfDay(a); day <= startOfDay(z) + DAY && running; day = addDays(day, 1)) {
+        for (const kind of ['visitors', 'actions']) {
+          if (kind === 'visitors' && day > startOfDay(z)) continue;
+          for (let page = 1; running; page++) {
+            status.textContent = `Importing ${new Date(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${kind} page ${page}…`;
+            const r = await api('/api/import/clicky', { method: 'POST', body: JSON.stringify({ site: site.id, clickySite: cid.value.trim(), sitekey: key.value.trim(),
+              date: isoDay(day), kind, page, after: a, before: z }) });
+            if (kind === 'visitors') visits += r.count; else actions += r.count;
+            if (!r.more) break;
+          }
+        }
+      }
+      status.replaceChildren(running ? 'Done. ' : 'Stopped. ', `Read ${n(visits)} visits and ${n(actions)} actions from Clicky for those days; the ones inside the gap were added.`);
+    } catch (x) { msg.textContent = x.message; }
+    running = false; go.disabled = false; stop.disabled = true;
+  }
   if (saved?.next) status.replaceChildren(`Paused at ${saved.next}: ${n(saved.visits)} visits and ${n(saved.actions)} actions imported so far. Enter the sitekey again to resume.`);
   return form;
 }

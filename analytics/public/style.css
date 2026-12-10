@@ -225,3 +225,6 @@ svg.map.live .pulse { fill: var(--good); opacity: .5; transform-origin: center; 
 @keyframes pulse { from { transform: scale(1); opacity: .5; } to { transform: scale(4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { svg.map.live .pulse { animation: none; } }
 @media (max-width: 900px) { .map-wrap.with-side { grid-template-columns: 1fr; } .map-side { border-left: 0; border-top: 1px solid var(--grid); } }
+[hidden] { display: none !important; }
+.form label.check { display: flex; align-items: center; gap: 6px; }
+.form label.check input { width: auto; }
