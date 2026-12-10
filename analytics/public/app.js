@@ -570,7 +570,8 @@ function siteBlock(s) {
     h('p', { class: 'small muted', style: 'margin:10px 0 4px' }, 'Paste this just before ', h('code', {}, '</body>'), ' on every page of ', s.domain, ':'),
     h('pre', { class: 'code' }, trackingCode(s.id)),
     h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn', onclick: (e) => { navigator.clipboard.writeText(trackingCode(s.id)); e.target.textContent = 'Copied'; } }, 'Copy code')),
+      h('button', { class: 'btn', onclick: (e) => { navigator.clipboard.writeText(trackingCode(s.id)); e.target.textContent = 'Copied'; } }, 'Copy code'),
+      h('button', { class: 'btn', onclick: () => box.replaceChildren(clickyImporter(s, show)) }, 'Import from Clicky…')),
     h('p', { class: 'small muted', style: 'margin:10px 0 0' }, 'Custom events: ', h('code', {}, "vstats.event('signup')"),
       '. To stop counting your own visits, open ', h('code', {}, 'https://' + s.domain.split(',')[0] + '/#stats-ignore'), ' once in each of your browsers, or add your IP below via Edit.'));
   const edit = () => {
@@ -590,6 +591,64 @@ function siteBlock(s) {
   };
   show();
   return box;
+}
+
+// ------------------------------------------------------------------ Clicky import
+// Walks back one day at a time from the day before this site's first tracked visit, fetching
+// Clicky's visitor log and then its action log page by page. Progress is saved in this browser,
+// so an interrupted import (or one stopped by Cloudflare's daily write limit) resumes.
+function clickyImporter(site, back) {
+  const saveKey = 'vs_import_' + site.id;
+  const saved = JSON.parse(localStorage.getItem(saveKey) || 'null');
+  const cid = h('input', { value: saved?.clickySite || '', inputmode: 'numeric', placeholder: 'e.g. 12345678', required: true });
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'From Clicky → Preferences → Info', required: true });
+  const since = h('input', { type: 'date', value: saved?.since || '' });
+  const status = h('div', { class: 'import-status' });
+  const msg = h('div', { class: 'err' });
+  const go = h('button', { class: 'btn primary' }, saved?.next ? 'Resume import' : 'Start import');
+  const stop = h('button', { type: 'button', class: 'btn', disabled: true }, 'Stop');
+  let running = false;
+  stop.onclick = () => { running = false; stop.disabled = true; };
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault(); msg.textContent = '';
+    if (running) return;
+    running = true; go.disabled = true; stop.disabled = false;
+    // newest day to import: the day before Visitor Stats' own first visit (or yesterday)
+    const first = saved?.first || isoDay(addDays(startOfDay(site.first_tracked || Date.now()), -1));
+    const st = saved && saved.clickySite === cid.value.trim() ? saved : { clickySite: cid.value.trim(), first, next: first, kind: 'visitors', page: 1, visits: 0, actions: 0, empty: 0, since: since.value };
+    st.since = since.value;
+    const persist = () => localStorage.setItem(saveKey, JSON.stringify(st));
+    const show = (text) => status.replaceChildren(h('b', {}, n(st.visits) + ' visits'), ' and ', h('b', {}, n(st.actions) + ' actions'), ' imported. ', text);
+    try {
+      while (running) {
+        if (st.since && st.next < st.since) { show('Done: reached ' + st.since + '.'); localStorage.removeItem(saveKey); break; }
+        if (st.empty >= 7) { show(`Done: Clicky has no visitor log before ${st.oldest || st.first}.`); localStorage.removeItem(saveKey); break; }
+        show(`Importing ${new Date(st.next + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${st.kind} page ${st.page}…`);
+        const r = await api('/api/import/clicky', { method: 'POST', body: JSON.stringify({ site: site.id, clickySite: st.clickySite, sitekey: key.value.trim(), date: st.next, kind: st.kind, page: st.page }) });
+        if (st.kind === 'visitors') st.visits += r.count; else st.actions += r.count;
+        if (r.more) st.page++;
+        else if (st.kind === 'visitors' && (st.page > 1 || r.count)) { st.kind = 'actions'; st.page = 1; }
+        else {
+          if (st.kind === 'visitors' && !r.count) st.empty++; else { st.empty = 0; st.oldest = st.next; }
+          st.next = isoDay(addDays(new Date(st.next + 'T12:00').getTime(), -1)); st.kind = 'visitors'; st.page = 1;
+        }
+        persist();
+      }
+      if (!running && localStorage.getItem(saveKey)) show('Paused. Press Resume to continue.');
+    } catch (x) { msg.textContent = x.message; persist(); }
+    running = false; go.disabled = false; stop.disabled = true; go.textContent = localStorage.getItem(saveKey) ? 'Resume import' : 'Start import';
+    loadSites().catch(() => {});
+  } },
+    h('h3', { style: 'margin:0;font-size:14px' }, 'Import history from Clicky into ' + site.name),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Copies Clicky’s visitor and action logs, newest day first, ending the day before Visitor Stats started tracking this site. ',
+      'Clicky only keeps these logs for a limited time on most plans, so the import stops when it runs out. Running it again never counts a visit twice. ',
+      'Your sitekey is sent to Clicky through your own Worker and isn’t saved.'),
+    h('label', {}, 'Clicky site ID', cid), h('label', {}, 'Clicky sitekey', key),
+    h('label', {}, 'Go back no further than (optional)', since),
+    status, msg,
+    h('div', { style: 'display:flex;gap:8px' }, go, stop, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => { running = false; back(); } }, 'Close')));
+  if (saved?.next) status.replaceChildren(`Paused at ${saved.next}: ${n(saved.visits)} visits and ${n(saved.actions)} actions imported so far. Enter the sitekey again to resume.`);
+  return form;
 }
 
 // ------------------------------------------------------------------ login

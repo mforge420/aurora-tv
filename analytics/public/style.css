@@ -192,3 +192,4 @@ table.data td, table.data th { padding: 4px 14px; border-bottom: 1px solid var(-
 #tip .tip-row { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
 .chart .mk { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); border: 2px solid var(--surface); transform: translate(-50%, -50%); pointer-events: none; display: none; }
 .chart .mk.cmp { background: var(--text-3); width: 8px; height: 8px; }
+.import-status { font-size: 13px; min-height: 1.2em; }

@@ -34,6 +34,14 @@ Optional:
 
 Data older than ~13 months is deleted by a daily cron.
 
+## Import history from Clicky
+
+*Sites → Import from Clicky…* copies Clicky's visitor and action logs (every visit with its location, referrer, search terms, browser, and each page viewed) into Visitor Stats, newest day first, ending the day before Visitor Stats started tracking the site. You need the Clicky site ID and sitekey (Clicky → site *Preferences*). The sitekey goes from your browser to your Worker to Clicky and isn't stored.
+
+- It stops by itself when Clicky has no older logs. How far back that goes depends on your Clicky plan.
+- Running it again never counts anything twice, and a stopped import resumes where it left off.
+- On Cloudflare's free plan, D1 allows 100,000 row writes a day; a busy site's history can take more than one day to import. The import pauses with a message when the limit is reached.
+
 ## Develop / deploy
 
 ```bash

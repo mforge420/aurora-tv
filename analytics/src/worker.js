@@ -275,7 +275,8 @@ async function handleAdmin(req, env, path, url) {
   if (path === '/api/sites' && req.method === 'GET') {
     const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips,
       (SELECT COUNT(*) FROM visits v WHERE v.site_id = s.id AND v.last > ?) AS online,
-      (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
+      (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit,
+      (SELECT MIN(start) FROM visits v WHERE v.site_id = s.id AND v.id NOT GLOB '*:ck_*') AS first_tracked FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
     return json({ sites: results });
   }
   if (path === '/api/sites' && req.method === 'POST') {
@@ -306,6 +307,8 @@ async function handleAdmin(req, env, path, url) {
       return json({ ok: true });
     }
   }
+
+  if (path === '/api/import/clicky' && req.method === 'POST') return importClicky(req, env);
 
   const siteId = int(q('site'));
   if (!siteId) return err(400, 'site is required');
@@ -372,6 +375,90 @@ async function handleAdmin(req, env, path, url) {
     return json({ online: online.results, hits: hits.results, now: now() });
   }
   return err(404, 'Not found');
+}
+
+// ------------------------------------------------------------------ import from Clicky
+// The dashboard drives this one Clicky API page at a time (Clicky allows one request at a time
+// and 1,000 items per request). Rows get deterministic ids, so re-running an import never
+// double-counts. The sitekey is only passed through to Clicky; it is not stored.
+const CLICKY_PAGE = 500;
+const LANGS = { english: 'en', spanish: 'es', french: 'fr', german: 'de', portuguese: 'pt', italian: 'it', dutch: 'nl', russian: 'ru', chinese: 'zh',
+  japanese: 'ja', korean: 'ko', arabic: 'ar', hindi: 'hi', indonesian: 'id', malay: 'ms', filipino: 'fil', tagalog: 'tl', vietnamese: 'vi', thai: 'th',
+  turkish: 'tr', polish: 'pl', swedish: 'sv', norwegian: 'no', danish: 'da', finnish: 'fi', greek: 'el', hebrew: 'he', romanian: 'ro', czech: 'cs',
+  hungarian: 'hu', ukrainian: 'uk', swahili: 'sw', afrikaans: 'af', zulu: 'zu', bengali: 'bn', urdu: 'ur', tamil: 'ta', persian: 'fa', catalan: 'ca', croatian: 'hr', serbian: 'sr', slovak: 'sk', bulgarian: 'bg' };
+const COUNTRY_NAMES = { 'united states': 'US', usa: 'US', 'united kingdom': 'GB', uk: 'GB', canada: 'CA', australia: 'AU', india: 'IN', philippines: 'PH',
+  nigeria: 'NG', 'south africa': 'ZA', kenya: 'KE', ghana: 'GH', jamaica: 'JM', 'trinidad and tobago': 'TT', germany: 'DE', france: 'FR', brazil: 'BR', mexico: 'MX', ireland: 'IE', 'new zealand': 'NZ', singapore: 'SG' };
+function clickyPath(u) { try { return pathOf(new URL(u, 'https://x.invalid').href); } catch { return str(u, 500); } }
+function clickyItems(data) {
+  const out = [];
+  for (const group of Array.isArray(data) ? data : [data]) {
+    if (group && group.error) throw new Error('Clicky: ' + group.error);
+    for (const d of group?.dates || []) for (const it of d.items || []) out.push(it);
+  }
+  return out;
+}
+async function importClicky(req, env) {
+  const b = await body(req);
+  const siteId = int(b.site), cs = str(b.clickySite, 20), key = str(b.sitekey, 40), date = str(b.date, 10), page = Math.max(1, int(b.page, 1));
+  const kind = b.kind === 'actions' ? 'actions' : 'visitors';
+  if (!siteId || !/^\d+$/.test(cs) || !/^[A-Za-z0-9]{6,40}$/.test(key) || !/^\d{4}-\d\d-\d\d$/.test(date)) return err(400, 'Clicky site ID, sitekey and date are required');
+  if (!(await env.DB.prepare('SELECT 1 FROM sites WHERE id = ?').bind(siteId).first())) return err(404, 'Unknown site');
+  const form = new URLSearchParams({ site_id: cs, sitekey: key, type: kind === 'actions' ? 'actions-list' : 'visitors-list', date, limit: String(CLICKY_PAGE), page: String(page), output: 'json' });
+  const res = await fetch(env.CLICKY_API || 'https://api.clicky.com/api/stats/4', { method: 'POST', body: form, headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'visitor-stats-import' } });
+  if (!res.ok) return err(502, `Clicky answered ${res.status}. Try again in a minute.`);
+  let items;
+  try { items = clickyItems(await res.json()); } catch (e) { return err(400, e.message.startsWith('Clicky') ? e.message : 'Clicky sent something unexpected. Check the site ID and sitekey.'); }
+  const stmts = [];
+  if (kind === 'visitors') {
+    for (const v of items) {
+      if (!v.session_id || !v.time) continue;
+      const start = int(v.time) * 1000;
+      const geo = str(v.geolocation, 200).split(',').map((x) => x.trim()).filter(Boolean);
+      const countryName = geo.length ? geo[geo.length - 1] : '';
+      const cc = str(v.country_code, 2).toUpperCase() || COUNTRY_NAMES[countryName.toLowerCase()] || null;
+      const os = str(v.operating_system, 60), hw = str(v.hardware, 60);
+      const device = /ipad|tablet/i.test(hw + os) ? 'Tablet' : /iphone|ios|android|mobile|phone/i.test(hw + os) ? 'Mobile' : 'Desktop';
+      const lang = LANGS[str(v.language, 40).toLowerCase().split(/[ (]/)[0]] || null;
+      const refDomain = str(v.referrer_domain, 200).toLowerCase().replace(/^www\./, '') || null;
+      const vid = 'ck_' + (str(v.uid, 40) || str(v.first_visit?.session_id, 40) || str(v.ip_address, 60) || v.session_id);
+      stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
+        browser, os, device, screen, lang, referrer, ref_domain, search, utm_campaign, landing, exit_page)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`).bind(
+        `${siteId}:ck_${v.session_id}`, siteId, vid, start, start + Math.max(0, int(v.time_total)) * 1000, Math.max(1, int(v.actions, 1)),
+        Math.max(1, int(v.total_visits, 1)), str(v.ip_address, 60) || null, str(v.organization, 120) || null, cc,
+        geo.length >= 3 ? geo[1] : null, geo.length >= 2 ? geo[0] : null, str(v.web_browser, 60) || 'Other', os || 'Other', device,
+        str(v.screen_resolution, 20) || null, lang, str(v.referrer_url, 500) || null, refDomain,
+        v.referrer_search ? str(v.referrer_search, 300) : null, str(v.campaign, 120) || null, v.landing_page ? clickyPath(v.landing_page) : null));
+    }
+  } else {
+    const TYPES = { pageview: 'pv', outbound: 'out', download: 'dl', click: 'ev' };
+    const nextTime = new Map(); // session -> time of the following action (items arrive newest first)
+    const exitSet = new Set();
+    for (const a of items) {
+      const type = TYPES[a.action_type];
+      if (!type || !a.session_id || !a.time) continue;
+      const t = int(a.time), visitId = `${siteId}:ck_${a.session_id}`;
+      const next = nextTime.get(a.session_id);
+      nextTime.set(a.session_id, t);
+      const url = type === 'pv' || type === 'dl' ? clickyPath(a.action_url) : str(a.action_url || a.action_title, 500);
+      const dur = type === 'pv' && next ? Math.min(1800, Math.max(0, next - t)) : 0;
+      const hid = `${siteId}:ck_${a.session_id}:${t}:${type}:${(url || '').slice(-40)}`;
+      stmts.push(env.DB.prepare('INSERT OR IGNORE INTO hits (id, visit_id, site_id, ts, type, url, title, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(hid, visitId, siteId, t * 1000, type, url || null, type === 'pv' ? str(a.action_title, 300) || null : null, dur));
+      if (type === 'pv' && !exitSet.has(visitId)) { // newest page view of the session = exit page
+        exitSet.add(visitId);
+        stmts.push(env.DB.prepare('UPDATE visits SET exit_page = ? WHERE id = ? AND exit_page IS NULL').bind(url, visitId));
+      }
+    }
+  }
+  try {
+    for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+  } catch (e) {
+    const m = String(e.message || e);
+    if (/limit|exceed|quota/i.test(m)) return err(429, 'Cloudflare’s daily database write limit was reached. Run the import again tomorrow; it continues where it stopped.');
+    throw e;
+  }
+  return json({ count: items.length, more: items.length >= CLICKY_PAGE });
 }
 
 // ------------------------------------------------------------------ entry
