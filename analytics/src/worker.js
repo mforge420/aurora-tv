@@ -283,15 +283,17 @@ const AD_HOSTS = ['doubleclick', 'googleads', 'googlesyndication', 'syndicatedse
 const SEARCH_NAMES = ['google', 'bing', 'yahoo', 'duckduckgo', 'yandex', 'baidu', 'ecosia', 'startpage', 'qwant', 'ask', 'naver', 'aol', 'seznam', 'msn'];
 const SOCIAL_NAMES = ['facebook', 'instagram', 'linkedin', 'pinterest', 'reddit', 'youtube', 'tiktok', 'whatsapp', 'telegram', 'snapchat', 'quora', 'tumblr', 'twitter', 'threads', 'messenger'];
 const SOCIAL_HOSTS = ['t.co', 'x.com', 'fb.me', 'fb.com', 'lnkd.in', 'youtu.be', 'wa.me', 't.me', 'vk.com', 'ok.ru'];
-// a name matches name.tld, sub.name.tld and a campaign-only source "(name…)"; a host matches itself and its subdomains
-const byName = (e) => `ref_domain LIKE '${e}.%' OR ref_domain LIKE '%.${e}.%' OR ref_domain LIKE '(${e}%'`;
-const byHost = (e) => `ref_domain = '${e}' OR ref_domain LIKE '%.${e}'`;
+// a name matches name.tld, sub.name.tld and a campaign-only source "(name…)"; a host matches itself and its subdomains.
+// The lists go through json_each so the expression stays shallow (SQLite limits expression depth to 100).
+const jl = (a) => `json_each('${JSON.stringify(a)}')`;
+const anyName = (a) => `EXISTS (SELECT 1 FROM ${jl(a)} WHERE ref_domain LIKE value || '.%' OR ref_domain LIKE '%.' || value || '.%' OR ref_domain LIKE '(' || value || '%')`;
+const anyHost = (a) => `EXISTS (SELECT 1 FROM ${jl(a)} WHERE ref_domain = value OR ref_domain LIKE '%.' || value)`;
 const SOURCE_SQL = `CASE
-  WHEN lower(utm_medium) IN (${AD_MEDIUMS.map((m) => `'${m}'`).join(', ')}) OR ${AD_HOSTS.map((e) => `instr(ref_domain, '${e}') > 0`).join(' OR ')} THEN 'Advertising'
-  WHEN search IS NOT NULL OR search.brave.com_placeholder THEN 'Searches'
-  WHEN ${SOCIAL_NAMES.map(byName).join(' OR ')} OR ${SOCIAL_HOSTS.map(byHost).join(' OR ')} THEN 'Social media'
+  WHEN lower(utm_medium) IN (SELECT value FROM ${jl(AD_MEDIUMS)}) OR EXISTS (SELECT 1 FROM ${jl(AD_HOSTS)} WHERE instr(ref_domain, value) > 0) THEN 'Advertising'
+  WHEN search IS NOT NULL OR ${anyName(SEARCH_NAMES)} OR ${anyHost(['search.brave.com'])} THEN 'Searches'
+  WHEN ${anyName(SOCIAL_NAMES)} OR ${anyHost(SOCIAL_HOSTS)} THEN 'Social media'
   WHEN ref_domain IS NOT NULL AND ref_domain <> '' THEN 'Links'
-  ELSE 'Direct' END`.replace('search.brave.com_placeholder', [...SEARCH_NAMES.map(byName), byHost('search.brave.com')].join(' OR '));
+  ELSE 'Direct' END`;
 const VISIT_DIMS = {
   source: SOURCE_SQL,
   country: 'country', city: "city || ', ' || country", region: "region || ', ' || country", org: 'org',

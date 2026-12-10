@@ -231,3 +231,31 @@ svg.map.live .pulse { fill: var(--good); opacity: .5; transform-origin: center; 
 .chg { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .chg.up { color: var(--good); } .chg.down { color: var(--bad); }
 td.chg-cell { width: 58px; }
+/* simple view */
+.simple-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 10px; font-size: 13px; }
+.simple-head select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-left: 4px; color: var(--text); }
+.live-now { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; font-weight: 600; }
+.live-now .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: breathe 2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-now .dot { animation: none; } }
+.simple-chart { padding: 0 0 8px; margin-bottom: 14px; }
+.simple-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.sstat { text-align: left; background: none; border: 0; border-bottom: 3px solid transparent; padding: 14px 18px 10px; color: inherit; font: inherit; }
+button.sstat { cursor: pointer; } button.sstat:hover { background: var(--surface-2); }
+.sstat.on { border-bottom-color: var(--accent); }
+.slabel { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.svalue { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.schg { font-size: 12px; margin-top: 2px; }
+.simple-chart .chart { padding: 0 12px; }
+.simple-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+.spanel { display: flex; flex-direction: column; min-height: 380px; }
+.spanel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px 4px; }
+.spanel-head h3 { margin: 0; padding: 0; border: 0; }
+.stabs { display: flex; gap: 2px; margin-left: auto; flex-wrap: wrap; }
+.stabs button { background: none; border: 0; padding: 4px 8px; border-radius: 6px; font: inherit; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.stabs button.on { color: var(--text); font-weight: 600; background: var(--surface-2); }
+.spanel-body { flex: 1; display: flex; flex-direction: column; }
+.spanel-body > table { flex: 0; }
+.sdetails { margin: auto 14px 12px auto; padding-top: 8px; font-size: 12px; }
+.smap h3 { padding: 0 14px; font-size: 13px; font-weight: 400; } .smap .map-box { padding: 0 8px; }
+@media (max-width: 520px) { .simple-grid { grid-template-columns: 1fr; } }

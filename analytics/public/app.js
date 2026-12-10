@@ -123,7 +123,7 @@ const label = (kind, k) => (DIMS[kind]?.fmt ? DIMS[kind].fmt(k) : k);
 
 // ------------------------------------------------------------------ routing + shell
 const VIEWS = {
-  dashboard: ['Dashboard', viewDashboard], visitors: ['Visitors', viewVisitors], live: ['Live', viewLive],
+  dashboard: ['Dashboard', viewDashboard], simple: ['Simple', viewSimple], visitors: ['Visitors', viewVisitors], live: ['Live', viewLive],
   content: ['Content', (el) => viewReport(el, ['pages', 'landing', 'exit_page', 'titles', 'outbound', 'downloads', 'events'])],
   links: ['Links', (el) => viewReport(el, ['source', 'ref_domain', 'referrer', 'search', 'utm_campaign', 'utm_source', 'utm_medium'])],
   locations: ['Locations', (el) => viewReport(el, ['country', 'region', 'city', 'lang', 'org'])],
@@ -212,7 +212,7 @@ function change(r) {
   const c = Math.round(((r.n - r.p) / r.p) * 100);
   return h('span', { class: 'chg' + (c > 0 ? ' up' : c < 0 ? ' down' : ''), title: 'Was ' + n(r.p) }, (c > 0 ? '+' : c < 0 ? '−' : '') + Math.min(Math.abs(c), 999) + '%');
 }
-function rankedList(kind, rows, { total, full = false } = {}) {
+function rankedList(kind, rows, { total, full = false, pick = setFilter } = {}) {
   if (!rows.length) return h('div', { class: 'list-empty' }, 'Nothing yet for this period.');
   const cmp = rows.some((r) => r.p !== undefined);
   const max = Math.max(...rows.map((r) => r.n));
@@ -230,7 +230,7 @@ function rankedList(kind, rows, { total, full = false } = {}) {
     let href = null;
     if (DIMS[kind]?.ext && /^https?:/.test(r.k)) href = r.k;
     else if (DIMS[kind]?.link && site && r.k.startsWith('/')) href = 'https://' + site.domain.split(',')[0].trim() + r.k;
-    const tr = h('tr', { class: 'click', tabindex: 0, title: 'Show these visits', onclick: () => setFilter(kind, r.k), onkeydown: (e) => { if (e.key === 'Enter') setFilter(kind, r.k); } },
+    const tr = h('tr', { class: 'click', tabindex: 0, title: pick === setFilter ? 'Show these visits' : 'Filter the page by this', onclick: () => pick(kind, r.k), onkeydown: (e) => { if (e.key === 'Enter') pick(kind, r.k); } },
       h('td', { class: 'k' }, h('span', { class: 'bar', style: `width:calc(${(r.n / max) * 100}% - 6px)` }),
         h('span', { class: 'lbl', title: r.k }, text, href ? h('a', { class: 'ext', href, target: '_blank', rel: 'noopener noreferrer', onclick: (e) => e.stopPropagation(), 'aria-label': 'Open' }, '↗') : null)),
       full && hit ? h('td', { class: 'num' }, n(r.u)) : null,
@@ -327,6 +327,90 @@ async function viewDashboard(main) {
   // Each refresh costs database reads, so it only refreshes on its own when the range includes now,
   // the tab is visible and someone used the page in the last 15 minutes. The Refresh button does it any time.
   timers.push(setInterval(() => {
+    const [, to] = rangeBounds();
+    if (document.visibilityState === 'visible' && to > Date.now() && Date.now() - lastActive < 15 * 60e3 && Date.now() - loadedAt >= 5 * 60e3) load().catch(() => {});
+  }, 60e3));
+}
+
+// ------------------------------------------------------------------ simple view
+// One calm page: a row of key numbers (each one picks the chart), the chart, and four panels with
+// tabs. Clicking a row filters this whole page instead of opening the visitor log.
+const SIMPLE_PANELS = [
+  ['Sources', 'links', [['source', 'Channels'], ['ref_domain', 'Referrers'], ['search', 'Searches'], ['utm_campaign', 'Campaigns']]],
+  ['Pages', 'content', [['pages', 'Top pages'], ['landing', 'Entry pages'], ['exit_page', 'Exit pages']]],
+  ['Locations', 'locations', [['map', 'Map'], ['country', 'Countries'], ['region', 'Regions'], ['city', 'Cities']]],
+  ['Devices', 'tech', [['browser', 'Browsers'], ['os', 'Systems'], ['device', 'Devices'], ['screen', 'Screens']]],
+];
+async function viewSimple(main) {
+  const tabs = JSON.parse(localStorage.getItem('vs_simple_tabs') || '{}');
+  const pick = (kind, k) => { state.filter = { f: kind, v: k, label: (DIMS[kind]?.col || kind) + ': ' + label(kind, k) }; render(); };
+  const body = h('div', { class: 'simple' }, h('p', { class: 'loading' }, 'Loading…'));
+  main.append(filtersRow(() => render()), body);
+  let loadedAt = 0;
+  const load = async () => {
+    const [from, to] = rangeBounds();
+    const cmp = compareInfo(from, to);
+    const cq = cmp ? { cfrom: cmp.from, cto: cmp.to } : {};
+    const d = await api('/api/dashboard?' + qs(cq));
+    const s = d.summary, p = d.previous;
+    const chg = (v, prev, upGood = true) => {
+      if (!cmp) return null;
+      if (!prev) return v ? h('span', { class: 'chg up' }, 'new') : null;
+      const c = Math.round(((v - prev) / prev) * 100);
+      return h('span', { class: 'chg' + (c === 0 ? '' : (c > 0) === upGood ? ' up' : ' down'), title: cmp.long + ': ' + n(prev) }, (c > 0 ? '▲ ' : c < 0 ? '▼ ' : '') + Math.abs(c) + '%');
+    };
+    const stats = [
+      ['visitors', 'Unique visitors', s.visitors, p.visitors, n],
+      ['visits', 'Visits', s.visits, p.visits, n],
+      ['actions', 'Actions', s.actions, p.actions, n],
+      [null, 'Actions per visit', s.visits ? s.actions / s.visits : 0, p.visits ? p.actions / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
+      [null, 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
+      [null, 'Visit duration', s.avg_time / 1000, p.avg_time / 1000, dur],
+    ];
+    const chartBox = h('div');
+    const statRow = h('div', { class: 'simple-stats' });
+    const draw = () => {
+      statRow.replaceChildren(...stats.map(([metric, lbl, v, prev, f, upGood]) => h(metric ? 'button' : 'div', {
+        class: 'sstat' + (metric === state.metric ? ' on' : ''), ...(metric ? { onclick: () => { state.metric = metric; draw(); }, 'aria-pressed': String(metric === state.metric) } : {}) },
+        h('div', { class: 'slabel' }, lbl), h('div', { class: 'svalue' }, f(v)), h('div', { class: 'schg' }, chg(v, prev, upGood) || ' '))));
+      chartBox.replaceChildren(lineChart({
+        points: fillSeries(d.series, d.bucket, from, to, true), cpoints: cmp ? fillSeries(d.cseries, d.bucket, d.compare.from, d.compare.to) : null,
+        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' }[state.metric], bucket: d.bucket,
+        mainLabel: cmp ? cmp.mainLabel : null, cmpLabel: cmp ? cmp.short : null }));
+    };
+    draw();
+    const head = h('div', { class: 'simple-head' },
+      h('a', { class: 'live-now', href: '#/live' }, h('span', { class: 'dot' }), n(d.online) + ' current visitor' + (d.online === 1 ? '' : 's')),
+      h('span', { class: 'spacer' }),
+      h('label', { class: 'muted' }, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
+        compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+      h('button', { class: 'btn', onclick: (e) => { e.target.disabled = true; load().catch(() => {}).finally(() => { e.target.disabled = false; }); } }, 'Refresh'));
+    const panels = SIMPLE_PANELS.map(([title, view, kinds]) => {
+      const box = h('div', { class: 'spanel-body' });
+      const tabRow = h('div', { class: 'stabs', role: 'tablist' });
+      const show = async () => {
+        const kind = kinds.some(([k]) => k === tabs[title]) ? tabs[title] : kinds[0][0];
+        tabRow.replaceChildren(...kinds.map(([k, nm]) => h('button', { role: 'tab', 'aria-selected': String(k === kind), class: k === kind ? 'on' : '',
+          onclick: () => { tabs[title] = k; localStorage.setItem('vs_simple_tabs', JSON.stringify(tabs)); show(); } }, nm)));
+        const details = h('a', { class: 'sdetails', href: '#/' + view + (kind === 'map' ? '' : '/' + kind) }, 'Details');
+        if (kind === 'map') { const m = h('div', { class: 'smap' }); box.replaceChildren(m, details); mapPanel(m, { title: '' }); return; }
+        const total = HIT_KINDS.has(kind) ? null : s.visits;
+        let rows = d.lists[kind];
+        if (!rows) {
+          box.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
+          try { rows = (await api('/api/list?' + qs({ kind, limit: 9, ...cq }))).rows; }
+          catch (e) { box.replaceChildren(h('p', { class: 'err pad' }, e.message)); return; }
+        }
+        box.replaceChildren(rankedList(kind, rows.slice(0, 9), { total, pick }), details);
+      };
+      show();
+      return h('div', { class: 'card spanel' }, h('div', { class: 'spanel-head' }, h('h3', {}, title), tabRow), box);
+    });
+    body.replaceChildren(head, h('div', { class: 'card simple-chart' }, statRow, chartBox), h('div', { class: 'simple-grid' }, panels));
+    loadedAt = Date.now();
+  };
+  await load().catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  timers.push(setInterval(() => { // same rules as the dashboard: only while in use and the range includes now
     const [, to] = rangeBounds();
     if (document.visibilityState === 'visible' && to > Date.now() && Date.now() - lastActive < 15 * 60e3 && Date.now() - loadedAt >= 5 * 60e3) load().catch(() => {});
   }, 60e3));
@@ -466,10 +550,10 @@ function mapBreaks(max) {
 }
 const mapClass = (v, breaks) => { let c = 1; for (const b of breaks) if (v > b) c++; return c; };
 
-async function mapPanel(card, { side, more } = {}) {
+async function mapPanel(card, { side, more, title = 'Where visitors are' } = {}) {
   const box = h('div', { class: 'map-box' }, h('p', { class: 'loading' }, 'Loading map…'));
   const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Map view' });
-  card.replaceChildren(h('h3', {}, 'Where visitors are', h('span', { class: 'spacer' }), modeSeg),
+  card.replaceChildren(h('h3', {}, title, h('span', { class: 'spacer' }), modeSeg),
     h('div', { class: 'map-wrap' + (side ? ' with-side' : '') }, box, side ? h('div', { class: 'map-side' }, side, more ? h('div', { class: 'more' }, h('a', { href: more }, 'All countries')) : null) : null));
   let data;
   try { [, data] = await Promise.all([loadWorld(), api('/api/map?' + qs())]); }
