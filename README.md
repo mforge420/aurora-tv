@@ -62,6 +62,10 @@ adb install -r app-debug.apk
 
 On Fire TV you can also use the *Downloader* app.
 
+## Website visitor stats
+
+`analytics/` is a separate, self-hosted website analytics app (Cloudflare Worker + D1): live visitors, a visitor log, and reports on pages, referrers, searches, locations and tech. See [analytics/README.md](analytics/README.md). Dashboard: **https://visitor-stats.dforge.workers.dev**
+
 ## Web version — quick start
 
 ```bash

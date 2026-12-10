@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.dev.vars
+src/pages.js
+src/schema.js

@@ -1,0 +1,47 @@
+# Visitor Stats
+
+Self-hosted website analytics on a Cloudflare Worker + D1 (free tier). It covers what you'd use a hosted tracker like Clicky for: real-time visitors, a visitor log you can drill into, and the usual reports. All data stays in your own Cloudflare account.
+
+**Dashboard:** https://visitor-stats.dforge.workers.dev
+
+## Add it to a website
+
+1. Open the dashboard. On the first visit, create the admin password with the setup key (the `SETUP_KEY` secret).
+2. Under **Sites**, add the website (name + domain; subdomains count too, and several domains can be separated with commas).
+3. Paste the tracking code it shows just before `</body>` on every page:
+
+```html
+<script async src="https://visitor-stats.dforge.workers.dev/t.js" data-site="YOUR_SITE_ID"></script>
+```
+
+Optional:
+- Custom events: `vstats.event('signup')`
+- Don't count yourself: open `https://yoursite/#stats-ignore` once in each of your browsers (`#stats-track` undoes it), or add your IP under *Sites → Edit*.
+
+## What it tracks
+
+- **Pageviews** (single-page apps too: `history.pushState` / back-forward), **time on page** (counted only while the tab is visible), **outbound links**, **downloads** (pdf, zip, apk, dmg, exe, …) and **custom events**.
+- Per visit: location (country, region, city from Cloudflare), IP and network/ISP, browser, OS, device type, screen size, language, referrer, search terms (when the search engine passes them), UTM campaign/source/medium, landing and exit page, and new vs returning visitors.
+- A visit ends after 30 minutes of inactivity. Visitors are recognised with a random ID in the site's localStorage (no cookies). Bots, headless browsers and pages on other domains are ignored.
+
+## Dashboard
+
+- **Dashboard:** visitors, visits, actions, actions per visit, average time, bounce rate and returning visitors, each compared with the previous period; a chart per hour/day; top pages, referrers, countries, entrances, browsers, OS, devices, searches, campaigns, outbound links, downloads and events.
+- **Visitors:** a log of every visit. Click a visit to see each page viewed, with times, and that visitor's earlier visits.
+- **Live:** who's online now (active in the last 5 minutes) and a live feed of actions, updated every 5 seconds.
+- **Content / Links / Locations / Tech:** full reports. Click any row to filter the visitor log (and every other report) to those visits.
+- Date ranges: today, yesterday, 7/30/90 days, this/last month, 12 months, or custom.
+
+Data older than ~13 months is deleted by a daily cron.
+
+## Develop / deploy
+
+```bash
+npm install
+echo 'SETUP_KEY="any-local-key"' > .dev.vars
+npm run dev        # http://localhost:8787
+npm run deploy     # needs a Cloudflare API token with Workers Scripts + D1 edit
+npx wrangler secret put SETUP_KEY   # once, for production
+```
+
+Files: `src/worker.js` (collect endpoint, API, auth), `public/t.js` (tracker), `public/app.js` + `style.css` (dashboard), `schema.sql` (tables; the Worker creates them automatically). `build.mjs` bundles `public/` and the schema into the Worker.

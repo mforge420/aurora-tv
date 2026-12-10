@@ -17,3 +17,6 @@ tvos/Team.xcconfig
 tvos/TopShelf/Info.plist
 tvos/TopShelf/TopShelf.entitlements
 tvos/Sources/LumoraTV.entitlements
+analytics/node_modules/
+analytics/.wrangler/
+analytics/.dev.vars
