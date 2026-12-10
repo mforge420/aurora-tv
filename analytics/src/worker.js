@@ -56,6 +56,12 @@ function ensureSchema(env) {
       await env.DB.prepare(`UPDATE sites SET first_visit = (SELECT MIN(start) FROM visits v WHERE v.site_id = sites.id),
         first_tracked = (SELECT MIN(start) FROM visits v WHERE v.site_id = sites.id AND v.id NOT GLOB '*:ck_*')`).run();
     }
+    // the set of summarised reports changed: summarise every day again (the hourly job and reports redo them)
+    const roll = await env.DB.prepare("SELECT v FROM meta WHERE k = 'rollup'").first();
+    if (roll?.v !== ROLL_VERSION) {
+      await env.DB.batch([env.DB.prepare('DELETE FROM daily'), env.DB.prepare('DELETE FROM daily_state'),
+        env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('rollup', ?)").bind(ROLL_VERSION)]);
+    }
     // re-flag stored visits whenever the list of hosting networks changes
     const ver = await env.DB.prepare("SELECT v FROM meta WHERE k = 'bot_networks'").first();
     if (ver?.v !== BOT_VERSION) {
@@ -271,7 +277,23 @@ async function collect(req, env) {
 // ------------------------------------------------------------------ dashboard API
 // Every dimension the dashboard can list or filter by. Keys are the only thing clients send;
 // SQL comes from this table.
+// traffic source groups, worked out from the referrer and campaign tags
+const AD_MEDIUMS = ['cpc', 'ppc', 'cpm', 'paid', 'paidsearch', 'paid_search', 'paid-search', 'paidsocial', 'paid_social', 'paid-social', 'display', 'ads', 'ad', 'banner'];
+const AD_HOSTS = ['doubleclick', 'googleads', 'googlesyndication', 'syndicatedsearch', 'adservice', 'taboola', 'outbrain', 'mgid', 'criteo', 'adnxs', 'adsterra', 'propellerads'];
+const SEARCH_NAMES = ['google', 'bing', 'yahoo', 'duckduckgo', 'yandex', 'baidu', 'ecosia', 'startpage', 'qwant', 'ask', 'naver', 'aol', 'seznam', 'msn'];
+const SOCIAL_NAMES = ['facebook', 'instagram', 'linkedin', 'pinterest', 'reddit', 'youtube', 'tiktok', 'whatsapp', 'telegram', 'snapchat', 'quora', 'tumblr', 'twitter', 'threads', 'messenger'];
+const SOCIAL_HOSTS = ['t.co', 'x.com', 'fb.me', 'fb.com', 'lnkd.in', 'youtu.be', 'wa.me', 't.me', 'vk.com', 'ok.ru'];
+// a name matches name.tld, sub.name.tld and a campaign-only source "(name…)"; a host matches itself and its subdomains
+const byName = (e) => `ref_domain LIKE '${e}.%' OR ref_domain LIKE '%.${e}.%' OR ref_domain LIKE '(${e}%'`;
+const byHost = (e) => `ref_domain = '${e}' OR ref_domain LIKE '%.${e}'`;
+const SOURCE_SQL = `CASE
+  WHEN lower(utm_medium) IN (${AD_MEDIUMS.map((m) => `'${m}'`).join(', ')}) OR ${AD_HOSTS.map((e) => `instr(ref_domain, '${e}') > 0`).join(' OR ')} THEN 'Advertising'
+  WHEN search IS NOT NULL OR search.brave.com_placeholder THEN 'Searches'
+  WHEN ${SOCIAL_NAMES.map(byName).join(' OR ')} OR ${SOCIAL_HOSTS.map(byHost).join(' OR ')} THEN 'Social media'
+  WHEN ref_domain IS NOT NULL AND ref_domain <> '' THEN 'Links'
+  ELSE 'Direct' END`.replace('search.brave.com_placeholder', [...SEARCH_NAMES.map(byName), byHost('search.brave.com')].join(' OR '));
 const VISIT_DIMS = {
+  source: SOURCE_SQL,
   country: 'country', city: "city || ', ' || country", region: "region || ', ' || country", org: 'org',
   browser: "rtrim(browser, '0123456789 ')", browser_version: 'browser', os: "rtrim(os, '0123456789/. ')", os_version: 'os',
   device: 'device', screen: 'screen', lang: "lower(substr(lang, 1, 2))", locale: 'lang',
@@ -305,6 +327,7 @@ function visitFilter(url) {
 // finished day is summarised once (in the site's time zone) into `daily`; reports read whole days
 // from there and only count the rest (normally today) from raw visits.
 const ROLL_VISIT = Object.keys(VISIT_DIMS).filter((k) => k !== 'ip');
+const ROLL_VERSION = '2:' + ROLL_VISIT.join(',') + ':' + SOURCE_SQL.length; // bump when a summarised report changes
 const ALL_DIMS = ['_total', '_pt', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
 const DIMS_IN = ALL_DIMS.map((d) => `'${d}'`).join(', ');
 const SETTLE = 2 * HOUR; // a day is summarised once its last visits can no longer change
@@ -499,7 +522,20 @@ async function loadSite(env, siteId, tz) {
   return site;
 }
 
-const DASH_LISTS = ['pages', 'ref_domain', 'search', 'country', 'browser', 'os', 'device', 'landing', 'outbound', 'downloads', 'events', 'utm_campaign'];
+// comparison window (previous day/period, same day last week, …). When the range includes now, the
+// comparison stops at the same point in time: today until 3pm vs yesterday until 3pm.
+function compareWindow(url, from, to, always) {
+  const span = to - from;
+  if (!always && !url.searchParams.get('cfrom')) return null;
+  let cfrom = int(url.searchParams.get('cfrom'), from - span), cto = int(url.searchParams.get('cto'), from);
+  if (cto <= cfrom || cto - cfrom > 3 * span + 2 * HOUR) { cfrom = from - span; cto = from; }
+  const cut = Math.min(cto, cfrom + Math.max(0, Math.min(now(), to) - from));
+  return { from: cfrom, to: cto, cut, partial: cut < cto };
+}
+// adds p = the same row's count in the comparison period
+const withPrev = (rows, prev) => { const m = new Map(prev.map((r) => [r.k, r.n])); return rows.map((r) => ({ ...r, p: m.get(r.k) || 0 })); };
+
+const DASH_LISTS = ['source', 'pages', 'ref_domain', 'search', 'country', 'browser', 'os', 'device', 'landing', 'outbound', 'downloads', 'events', 'utm_campaign'];
 
 async function handleAdmin(req, env, path, url) {
   if (!(await adminSession(req, env))) return err(401, 'Not logged in');
@@ -556,24 +592,20 @@ async function handleAdmin(req, env, path, url) {
   if (path === '/api/dashboard') {
     const span = to - from;
     const bucket = span <= 2 * DAY ? HOUR : DAY;
-    // Comparison window (client picks: previous day/period, same day last week, …). When the range
-    // includes now, the comparison stops at the same point in time: today until 3pm vs yesterday until 3pm.
-    let cfrom = int(q('cfrom'), from - span), cto = int(q('cto'), from);
-    if (cto <= cfrom || cto - cfrom > 3 * span + 2 * HOUR) { cfrom = from - span; cto = from; }
-    const elapsed = Math.max(0, Math.min(now(), to) - from);
-    const cut = Math.min(cto, cfrom + elapsed);
+    const { from: cfrom, to: cto, cut, partial } = compareWindow(url, from, to, true);
     const p = await plan(env, site, from, to, flt);
     const pc = await plan(env, site, cfrom, cut, flt, 1);
     const pcs = await plan(env, site, cfrom, cto, flt, 0);
     p.span = [[from, to]]; pcs.span = [[cfrom, cto]];
     const lists = DASH_LISTS.map((k) => listQuery(env, site, p, k, 10, flt));
+    const plists = DASH_LISTS.map((k) => listQuery(env, site, pc, k, 300, flt)); // for each row's change
     const online = { stmts: [env.DB.prepare(`SELECT COUNT(*) AS n FROM visits WHERE site_id = ? AND last > ? AND bot <= ?`).bind(siteId, now() - ONLINE_WINDOW, flt.bots)],
       merge: (r) => r[0].results[0].n };
     const [summary, previous, series, cseries, on, ...lr] = await runQueries(env, [
       summaryQuery(env, site, p, flt), summaryQuery(env, site, pc, flt), seriesQuery(env, site, p, flt, bucket, tz), seriesQuery(env, site, pcs, flt, bucket, tz),
-      online, ...lists]);
-    return json({ summary, previous, series, cseries, bucket, compare: { from: cfrom, to: cto, cut, partial: cut < cto },
-      online: on, bots: summary.bots, lists: Object.fromEntries(DASH_LISTS.map((k, i) => [k, lr[i]])), now: now() });
+      online, ...lists, ...plists]);
+    return json({ summary, previous, series, cseries, bucket, compare: { from: cfrom, to: cto, cut, partial },
+      online: on, bots: summary.bots, lists: Object.fromEntries(DASH_LISTS.map((k, i) => [k, withPrev(lr[i], lr[DASH_LISTS.length + i])])), now: now() });
   }
   if (path === '/api/map') {
     const p = await plan(env, site, from, to, flt);
@@ -585,8 +617,12 @@ async function handleAdmin(req, env, path, url) {
     if (!VISIT_DIMS[kind] && !HIT_DIMS[kind]) return err(400, 'Unknown list');
     const p = await plan(env, site, from, to, kind === 'ip' ? { ...flt, on: true } : flt); // IP addresses are not summarised
     const lflt = kind === 'bot_network' ? { ...flt, bots: 1 } : flt;
-    const [rows, total] = await runQueries(env, [listQuery(env, site, p, kind, Math.min(int(q('limit'), 100), 500), lflt), summaryQuery(env, site, p, flt)]);
-    return json({ rows, total });
+    const limit = Math.min(int(q('limit'), 100), 500);
+    const cw = compareWindow(url, from, to, false);
+    const pc = cw && await plan(env, site, cw.from, cw.cut, kind === 'ip' ? { ...flt, on: true } : flt, 1);
+    const [rows, total, prows, ptotal] = await runQueries(env, [listQuery(env, site, p, kind, limit, lflt), summaryQuery(env, site, p, flt),
+      ...(pc ? [listQuery(env, site, pc, kind, Math.max(limit * 3, 300), lflt), summaryQuery(env, site, pc, flt)] : [])]);
+    return json({ rows: pc ? withPrev(rows, prows) : rows, total, previous: ptotal || null, compare: cw });
   }
   if (path === '/api/visitors') {
     const before = int(q('before'), to);

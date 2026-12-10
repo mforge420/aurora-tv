@@ -105,6 +105,7 @@ const DIMS = {
   pages: { title: 'Pages', col: 'Page', link: true }, titles: { title: 'Page titles', col: 'Title' },
   landing: { title: 'Entrances', col: 'Landing page', link: true }, exit_page: { title: 'Exits', col: 'Exit page', link: true },
   outbound: { title: 'Outbound links', col: 'Link', ext: true }, downloads: { title: 'Downloads', col: 'File', link: true }, events: { title: 'Events', col: 'Event' },
+  source: { title: 'Traffic sources', col: 'Source' },
   ref_domain: { title: 'Referring sites', col: 'Site' }, referrer: { title: 'Referring pages', col: 'Page', ext: true }, search: { title: 'Searches', col: 'Search terms' },
   utm_campaign: { title: 'Campaigns', col: 'Campaign' }, utm_source: { title: 'Campaign sources', col: 'Source' }, utm_medium: { title: 'Campaign mediums', col: 'Medium' },
   country: { title: 'Countries', col: 'Country', fmt: (k) => flag(k) + country(k) },
@@ -124,7 +125,7 @@ const label = (kind, k) => (DIMS[kind]?.fmt ? DIMS[kind].fmt(k) : k);
 const VIEWS = {
   dashboard: ['Dashboard', viewDashboard], visitors: ['Visitors', viewVisitors], live: ['Live', viewLive],
   content: ['Content', (el) => viewReport(el, ['pages', 'landing', 'exit_page', 'titles', 'outbound', 'downloads', 'events'])],
-  links: ['Links', (el) => viewReport(el, ['ref_domain', 'referrer', 'search', 'utm_campaign', 'utm_source', 'utm_medium'])],
+  links: ['Links', (el) => viewReport(el, ['source', 'ref_domain', 'referrer', 'search', 'utm_campaign', 'utm_source', 'utm_medium'])],
   locations: ['Locations', (el) => viewReport(el, ['country', 'region', 'city', 'lang', 'org'])],
   tech: ['Tech', (el) => viewReport(el, ['browser', 'browser_version', 'os', 'os_version', 'device', 'screen', 'returning', 'bot_network'])],
   sites: ['Sites', viewSites],
@@ -205,8 +206,15 @@ function setFilter(kind, k) {
 }
 
 // ------------------------------------------------------------------ ranked list
+// change against the comparison period, from p (the row's count then)
+function change(r) {
+  if (!r.p) return r.n ? h('span', { class: 'chg up', title: 'None in the comparison period' }, 'new') : '–';
+  const c = Math.round(((r.n - r.p) / r.p) * 100);
+  return h('span', { class: 'chg' + (c > 0 ? ' up' : c < 0 ? ' down' : ''), title: 'Was ' + n(r.p) }, (c > 0 ? '+' : c < 0 ? '−' : '') + Math.min(Math.abs(c), 999) + '%');
+}
 function rankedList(kind, rows, { total, full = false } = {}) {
   if (!rows.length) return h('div', { class: 'list-empty' }, 'Nothing yet for this period.');
+  const cmp = rows.some((r) => r.p !== undefined);
   const max = Math.max(...rows.map((r) => r.n));
   const hit = HIT_KINDS.has(kind);
   const site = currentSite();
@@ -215,7 +223,8 @@ function rankedList(kind, rows, { total, full = false } = {}) {
     full ? h('th', { class: 'num' }, hit ? 'Avg time' : 'Avg visit') : null,
     full && !hit ? h('th', { class: 'num' }, 'Bounce') : null,
     h('th', { class: 'num' }, hit ? (kind === 'pages' || kind === 'titles' ? 'Views' : 'Clicks') : 'Visits'),
-    total ? h('th', { class: 'num' }, h('span', { class: 'sr' }, 'Share')) : null);
+    total ? h('th', { class: 'num' }, h('span', { class: 'sr' }, 'Share')) : null,
+    cmp ? h('th', { class: 'num' }, h('span', { class: full ? '' : 'sr' }, 'Change')) : null);
   const body = rows.map((r) => {
     const text = label(kind, r.k);
     let href = null;
@@ -228,7 +237,8 @@ function rankedList(kind, rows, { total, full = false } = {}) {
       full ? h('td', { class: 'num' }, r.t ? dur(hit ? r.t : r.t / 1000) : '–') : null,
       full && !hit ? h('td', { class: 'num' }, pct(r.b, r.n) + '%') : null,
       h('td', { class: 'num' }, n(r.n)),
-      total ? h('td', { class: 'num pct' }, pct(r.n, total) + '%') : null);
+      total ? h('td', { class: 'num pct' }, pct(r.n, total) + '%') : null,
+      cmp ? h('td', { class: 'num chg-cell' }, change(r)) : null);
     return tr;
   });
   return h('table', { class: 'list' }, h('thead', {}, head), h('tbody', {}, body));
@@ -295,6 +305,7 @@ async function viewDashboard(main) {
       rankedList(kind, rows, { total: HIT_KINDS.has(kind) ? null : s.visits }));
     const L = d.lists;
     const cards = [
+      card('source', 'Traffic sources', L.source, 'links'),
       card('pages', 'Top pages', L.pages, 'content'), card('ref_domain', 'Referrers', L.ref_domain, 'links'),
       card('landing', 'Entrances', L.landing, 'content'),
       card('browser', 'Browsers', L.browser, 'tech'), card('os', 'Operating systems', L.os, 'tech'),
@@ -543,11 +554,18 @@ async function viewReport(main, kinds) {
   main.append(filtersRow(() => render()));
   if (route().view === 'locations') { const m = h('div', { class: 'card map-card' }); main.append(m); mapPanel(m, {}); }
   main.append(tabs, card);
+  const cmpRow = h('div', { class: 'compare-row' });
+  main.insertBefore(cmpRow, tabs);
   const load = async () => {
     tabs.replaceChildren(...kinds.map((k) => h('button', { class: k === kind ? 'on' : '', onclick: () => { kind = k; history.replaceState(null, '', '#/' + route().view + '/' + k); load(); } }, DIMS[k].title)));
     card.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
+    const [from, to] = rangeBounds();
+    const cmp = compareInfo(from, to);
     try {
-      const d = await api('/api/list?' + qs({ kind, limit: 200 }));
+      const d = await api('/api/list?' + qs({ kind, limit: 200, ...(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}) }));
+      cmpRow.replaceChildren(h('label', {}, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
+          compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+        cmp && d.compare ? h('span', { class: 'muted' }, `Change is against ${cmp.long}` + (d.compare.partial ? (to - from <= DAY + 2 * 3600e3 ? ` up to ${clock(d.compare.cut)}` : ' up to the same time') : '') + ` (${cmp.range})`) : null);
       const bots = kind === 'bot_network';
       const total = bots ? d.rows.reduce((a, r) => a + r.n, 0) : d.total.visits;
       card.replaceChildren(h('h3', {}, DIMS[kind].title, h('span', { class: 'muted small' }, HIT_KINDS.has(kind) ? ''
