@@ -193,3 +193,7 @@ table.data td, table.data th { padding: 4px 14px; border-bottom: 1px solid var(-
 .chart .mk { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); border: 2px solid var(--surface); transform: translate(-50%, -50%); pointer-events: none; display: none; }
 .chart .mk.cmp { background: var(--text-3); width: 8px; height: 8px; }
 .import-status { font-size: 13px; min-height: 1.2em; }
+
+/* suspected bots */
+.bot-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.badge.bot { background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: transparent; color: var(--bad); }

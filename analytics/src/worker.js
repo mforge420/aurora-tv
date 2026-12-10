@@ -41,9 +41,33 @@ const int = (v, def = 0) => { const n = parseInt(v, 10); return Number.isFinite(
 // ------------------------------------------------------------------ schema
 let schemaReady = null;
 function ensureSchema(env) {
-  if (!schemaReady) schemaReady = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => { schemaReady = null; throw e; });
+  if (!schemaReady) schemaReady = (async () => {
+    await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+    // v2: suspected-bot flag. Adding the column fails harmlessly once it exists.
+    try {
+      await env.DB.prepare('ALTER TABLE visits ADD COLUMN bot INTEGER NOT NULL DEFAULT 0').run();
+      await markBotVisits(env);
+    } catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
+  })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
 }
+
+// ------------------------------------------------------------------ suspected bots
+// Bots that run a real browser and hide their identity still come from cloud servers. Visits from
+// hosting networks are kept but flagged, and hidden from reports unless "show suspected bots" is on.
+// Cloudflare, Akamai and Fastly are left out on purpose: Apple's iCloud Private Relay and
+// Cloudflare WARP send real people through them.
+const BOT_NETWORKS = ['amazon', 'google llc', 'google cloud', 'microsoft', 'azure', 'digitalocean', 'ovh', 'hetzner', 'linode', 'vultr',
+  'constant company', 'choopa', 'contabo', 'hostinger', 'leaseweb', 'alibaba', 'aliyun', 'tencent', 'aceville', 'huawei cloud', 'huawei-cloud',
+  'huawei clouds', 'oracle', 'softlayer', 'ibm cloud', 'scaleway', 'online s.a.s', 'm247', 'datacamp', 'hostwinds', 'colocrossing', 'psychz',
+  'quadranet', 'rackspace', 'zenlayer', 'bytedance', 'byteplus', 'yandex', 'baidu', 'kaopu', 'ucloud', 'godaddy', 'ionos', 'netcup', 'kamatera',
+  'cdn77', 'g-core', 'gcore', 'servers.com', 'equinix', 'latitude.sh', 'cherry servers', 'interserver', 'hivelocity', 'worldstream', 'ipxo',
+  'clouvider', 'tzulo', 'dedipath', 'hostroyale', 'host royale', 'pq hosting', 'aeza', 'stark industries', 'frantech', 'buyvm', 'racknerd',
+  'hostpapa', 'a2 hosting', 'bluehost', 'siteground', 'liquid web', 'dreamhost', 'upcloud', 'ovhcloud', 'packethub', 'tier.net', 'serverion'];
+const isBotNetwork = (org) => { const o = String(org || '').toLowerCase(); return !!o && BOT_NETWORKS.some((t) => o.includes(t)); };
+const BOT_SQL = '(' + BOT_NETWORKS.map((t) => `instr(lower(org), '${t.replace(/'/g, "''")}') > 0`).join(' OR ') + ')';
+// flags older visits (recorded before the flag existed, or imported); runs on upgrade and daily
+const markBotVisits = (env) => env.DB.prepare(`UPDATE visits SET bot = 1 WHERE bot = 0 AND org IS NOT NULL AND ${BOT_SQL}`).run();
 
 // ------------------------------------------------------------------ admin auth
 const COOKIE = 'vs_s';
@@ -201,12 +225,12 @@ async function collect(req, env) {
     if (!refDomain && utm.s) refDomain = '(' + str(utm.s, 80).toLowerCase() + ')';
     const sw = int(d.sw), sh = int(d.sh);
     stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
-      browser, os, device, screen, lang, referrer, ref_domain, search, utm_source, utm_medium, utm_campaign, landing, exit_page)
-      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      browser, os, device, screen, lang, referrer, ref_domain, search, utm_source, utm_medium, utm_campaign, landing, exit_page, bot)
+      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       visitId, siteId, vid, t, t, Math.max(1, int(d.n, 1)), ip, str(cf.asOrganization, 120) || null, str(cf.country, 2) || null,
       str(cf.region, 80) || null, str(cf.city, 80) || null, browser, os, device, sw && sh ? `${sw}x${sh}` : null,
       str(d.l, 20) || null, referrer || null, refDomain || null, search, str(utm.s, 120) || null, str(utm.m, 120) || null,
-      str(utm.c, 120) || null, type === 'pv' ? target : null, type === 'pv' ? target : null));
+      str(utm.c, 120) || null, type === 'pv' ? target : null, type === 'pv' ? target : null, isBotNetwork(cf.asOrganization) ? 1 : 0));
   }
   stmts.push(env.DB.prepare('INSERT OR IGNORE INTO hits (id, visit_id, site_id, ts, type, url, title) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(siteId + ':' + hid, visitId, siteId, t, type, target, type === 'pv' ? str(d.ti, 300) || null : null));
@@ -228,6 +252,7 @@ const VISIT_DIMS = {
   utm_source: 'utm_source', utm_medium: 'utm_medium', utm_campaign: 'utm_campaign',
   landing: 'landing', exit_page: 'exit_page', ip: 'ip',
   returning: "CASE WHEN visit_no > 1 THEN 'Returning' ELSE 'New' END",
+  bot_network: "CASE WHEN bot = 1 THEN COALESCE(org, 'Unknown network') END",
 };
 const HIT_DIMS = { pages: ['pv', 'url'], titles: ['pv', 'title'], outbound: ['out', 'url'], downloads: ['dl', 'url'], events: ['ev', 'url'] };
 
@@ -238,13 +263,15 @@ function range(url) {
   return { from, to: Math.max(to, from + 1), tz };
 }
 // optional drill-down filter (?f=country&v=US) on visits
-function visitFilter(url) {
+// Suspected bots are left out unless ?bots=1 (or the filter is on a bot network itself).
+function visitFilter(url, withBots = false) {
   const f = url.searchParams.get('f'), v = url.searchParams.get('v');
-  if (!f || v == null) return { sql: '', args: [] };
-  if (VISIT_DIMS[f]) return { sql: ` AND ${VISIT_DIMS[f]} = ?`, args: [v] };
-  if (f === 'vid') return { sql: ' AND vid = ?', args: [v] };
-  if (HIT_DIMS[f]) return { sql: ` AND id IN (SELECT visit_id FROM hits WHERE site_id = visits.site_id AND type = ? AND ${HIT_DIMS[f][1]} = ?)`, args: [HIT_DIMS[f][0], v] };
-  return { sql: '', args: [] };
+  const base = withBots || url.searchParams.get('bots') === '1' || f === 'bot_network' ? '' : ' AND bot = 0';
+  if (!f || v == null) return { sql: base, args: [] };
+  if (VISIT_DIMS[f]) return { sql: base + ` AND ${VISIT_DIMS[f]} = ?`, args: [v] };
+  if (f === 'vid') return { sql: base + ' AND vid = ?', args: [v] };
+  if (HIT_DIMS[f]) return { sql: base + ` AND id IN (SELECT visit_id FROM hits WHERE site_id = visits.site_id AND type = ? AND ${HIT_DIMS[f][1]} = ?)`, args: [HIT_DIMS[f][0], v] };
+  return { sql: base, args: [] };
 }
 
 function listStmt(env, kind, siteId, from, to, limit, flt = { sql: '', args: [] }) {
@@ -274,7 +301,7 @@ async function handleAdmin(req, env, path, url) {
 
   if (path === '/api/sites' && req.method === 'GET') {
     const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips,
-      (SELECT COUNT(*) FROM visits v WHERE v.site_id = s.id AND v.last > ?) AS online,
+      (SELECT COUNT(*) FROM visits v WHERE v.site_id = s.id AND v.last > ? AND v.bot = 0) AS online,
       (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit,
       (SELECT MIN(start) FROM visits v WHERE v.site_id = s.id AND v.id NOT GLOB '*:ck_*') AS first_tracked FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
     return json({ sites: results });
@@ -330,26 +357,28 @@ async function handleAdmin(req, env, path, url) {
       summaryStmt(env, siteId, from, to, flt),
       summaryStmt(env, siteId, cfrom, cut, flt), // comparison, up to the same time
       seriesStmt(from, to),
-      env.DB.prepare('SELECT COUNT(*) AS n FROM visits WHERE site_id = ? AND last > ?').bind(siteId, now() - ONLINE_WINDOW),
+      env.DB.prepare(`SELECT (SELECT COUNT(*) FROM visits WHERE site_id = ?1 AND last > ?2${flt.sql.includes('bot = 0') ? ' AND bot = 0' : ''}) AS n,
+        (SELECT COUNT(*) FROM visits WHERE site_id = ?1 AND start >= ?3 AND start < ?4 AND bot = 1) AS bots`).bind(siteId, now() - ONLINE_WINDOW, from, to),
       seriesStmt(cfrom, cto), // whole comparison window, drawn behind the current line
       ...DASH_LISTS.map((k) => listStmt(env, k, siteId, from, to, 10, flt)),
     ];
     const r = await env.DB.batch(stmts);
     const lists = Object.fromEntries(DASH_LISTS.map((k, i) => [k, r[5 + i].results]));
     return json({ summary: r[0].results[0], previous: r[1].results[0], series: r[2].results, cseries: r[4].results, bucket,
-      compare: { from: cfrom, to: cto, cut, partial: cut < cto }, online: r[3].results[0].n, lists, now: now() });
+      compare: { from: cfrom, to: cto, cut, partial: cut < cto }, online: r[3].results[0].n, bots: r[3].results[0].bots, lists, now: now() });
   }
   if (path === '/api/list') {
     const kind = q('kind');
     if (!VISIT_DIMS[kind] && !HIT_DIMS[kind]) return err(400, 'Unknown list');
-    const { results } = await listStmt(env, kind, siteId, from, to, Math.min(int(q('limit'), 100), 500), flt).all();
+    const lflt = kind === 'bot_network' ? visitFilter(url, true) : flt;
+    const { results } = await listStmt(env, kind, siteId, from, to, Math.min(int(q('limit'), 100), 500), lflt).all();
     const total = (await summaryStmt(env, siteId, from, to, flt).first());
     return json({ rows: results, total });
   }
   if (path === '/api/visitors') {
     const before = int(q('before'), to);
     const { results } = await env.DB.prepare(`SELECT id, vid, start, last, actions, visit_no, ip, org, country, region, city, browser, os, device,
-      screen, lang, referrer, ref_domain, search, utm_source, utm_campaign, landing, exit_page FROM visits
+      screen, lang, referrer, ref_domain, search, utm_source, utm_campaign, landing, exit_page, bot FROM visits
       WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} ORDER BY start DESC LIMIT 50`).bind(siteId, from, Math.min(before, to), ...flt.args).all();
     return json({ visits: results, now: now() });
   }
@@ -365,12 +394,13 @@ async function handleAdmin(req, env, path, url) {
   }
   if (path === '/api/live') {
     const since = Math.max(int(q('since'), 0), now() - HOUR);
+    const nb = q('bots') === '1' ? '' : ' AND bot = 0', nbv = q('bots') === '1' ? '' : ' AND v.bot = 0';
     const [online, hits] = await env.DB.batch([
-      env.DB.prepare(`SELECT id, start, last, actions, visit_no, country, city, browser, os, device, ref_domain, exit_page FROM visits
-        WHERE site_id = ? AND last > ? ORDER BY last DESC LIMIT 200`).bind(siteId, now() - ONLINE_WINDOW),
+      env.DB.prepare(`SELECT id, start, last, actions, visit_no, country, city, browser, os, device, ref_domain, exit_page, bot FROM visits
+        WHERE site_id = ? AND last > ?${nb} ORDER BY last DESC LIMIT 200`).bind(siteId, now() - ONLINE_WINDOW),
       env.DB.prepare(`SELECT h.id, h.ts, h.type, h.url, h.title, v.id AS visit_id, v.country, v.city, v.browser, v.os, v.device, v.ref_domain,
         v.search, v.visit_no, v.actions, v.start FROM hits h JOIN visits v ON v.id = h.visit_id
-        WHERE h.site_id = ? AND h.ts > ? ORDER BY h.ts DESC LIMIT 60`).bind(siteId, since),
+        WHERE h.site_id = ? AND h.ts > ?${nbv} ORDER BY h.ts DESC LIMIT 60`).bind(siteId, since),
     ]);
     return json({ online: online.results, hits: hits.results, now: now() });
   }
@@ -422,13 +452,14 @@ async function importClicky(req, env) {
       const refDomain = str(v.referrer_domain, 200).toLowerCase().replace(/^www\./, '') || null;
       const vid = 'ck_' + (str(v.uid, 40) || str(v.first_visit?.session_id, 40) || str(v.ip_address, 60) || v.session_id);
       stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
-        browser, os, device, screen, lang, referrer, ref_domain, search, utm_campaign, landing, exit_page)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`).bind(
+        browser, os, device, screen, lang, referrer, ref_domain, search, utm_campaign, landing, exit_page, bot)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`).bind(
         `${siteId}:ck_${v.session_id}`, siteId, vid, start, start + Math.max(0, int(v.time_total)) * 1000, Math.max(1, int(v.actions, 1)),
         Math.max(1, int(v.total_visits, 1)), str(v.ip_address, 60) || null, str(v.organization, 120) || null, cc,
         geo.length >= 3 ? geo[1] : null, geo.length >= 2 ? geo[0] : null, str(v.web_browser, 60) || 'Other', os || 'Other', device,
         str(v.screen_resolution, 20) || null, lang, str(v.referrer_url, 500) || null, refDomain,
-        v.referrer_search ? str(v.referrer_search, 300) : null, str(v.campaign, 120) || null, v.landing_page ? clickyPath(v.landing_page) : null));
+        v.referrer_search ? str(v.referrer_search, 300) : null, str(v.campaign, 120) || null, v.landing_page ? clickyPath(v.landing_page) : null,
+        isBotNetwork(v.organization) ? 1 : 0));
     }
   } else {
     const TYPES = { pageview: 'pv', outbound: 'out', download: 'dl', click: 'ev' };
@@ -499,5 +530,6 @@ export default {
       env.DB.prepare('DELETE FROM visits WHERE last < ?').bind(cut),
       env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now()),
     ]);
+    await markBotVisits(env);
   },
 };

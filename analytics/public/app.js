@@ -63,6 +63,7 @@ const state = {
   filter: null, // { f, v, label }
   metric: 'visitors',
   compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | year | none
+  bots: localStorage.getItem('vs_bots') === '1', // include suspected bots in reports
 };
 let timers = [];
 const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
@@ -91,6 +92,7 @@ function qs(extra = {}) {
   const [from, to] = rangeBounds();
   const p = new URLSearchParams({ site: state.site, from, to, tz: -new Date().getTimezoneOffset() * 60e3, ...extra });
   if (state.filter) { p.set('f', state.filter.f); p.set('v', state.filter.v); }
+  if (state.bots) p.set('bots', '1');
   return p.toString();
 }
 const currentSite = () => state.sites.find((s) => s.id === state.site);
@@ -110,6 +112,7 @@ const DIMS = {
   browser: { title: 'Browsers', col: 'Browser' }, browser_version: { title: 'Browser versions', col: 'Browser' },
   os: { title: 'Operating systems', col: 'OS' }, os_version: { title: 'OS versions', col: 'OS' },
   device: { title: 'Devices', col: 'Device' }, screen: { title: 'Screen sizes', col: 'Resolution' }, returning: { title: 'New vs returning', col: 'Visitor' },
+  bot_network: { title: 'Suspected bots', col: 'Cloud network' },
 };
 const HIT_KINDS = new Set(['pages', 'titles', 'outbound', 'downloads', 'events']);
 const label = (kind, k) => (DIMS[kind]?.fmt ? DIMS[kind].fmt(k) : k);
@@ -120,7 +123,7 @@ const VIEWS = {
   content: ['Content', (el) => viewReport(el, ['pages', 'landing', 'exit_page', 'titles', 'outbound', 'downloads', 'events'])],
   links: ['Links', (el) => viewReport(el, ['ref_domain', 'referrer', 'search', 'utm_campaign', 'utm_source', 'utm_medium'])],
   locations: ['Locations', (el) => viewReport(el, ['country', 'region', 'city', 'lang', 'org'])],
-  tech: ['Tech', (el) => viewReport(el, ['browser', 'browser_version', 'os', 'os_version', 'device', 'screen', 'returning'])],
+  tech: ['Tech', (el) => viewReport(el, ['browser', 'browser_version', 'os', 'os_version', 'device', 'screen', 'returning', 'bot_network'])],
   sites: ['Sites', viewSites],
 };
 const route = () => { const [v, sub] = location.hash.replace(/^#\/?/, '').split('/'); return { view: VIEWS[v] ? v : 'dashboard', sub }; };
@@ -181,9 +184,15 @@ function filtersRow(onChange, { range = true } = {}) {
       row.append(h('span', { class: 'range-label' }, b - a <= DAY ? new Date(a).toLocaleDateString(undefined, o) : new Date(a).toLocaleDateString(undefined, o) + ' – ' + new Date(b - 1).toLocaleDateString(undefined, o)));
     }
   }
+  row.append(h('span', { class: 'spacer' }), botToggle());
   if (state.filter) row.append(h('span', { class: 'chip' }, 'Only visits with ', h('b', {}, state.filter.label),
     h('button', { 'aria-label': 'Clear filter', onclick: () => { state.filter = null; render(); } }, '×')));
   return row;
+}
+function botToggle() {
+  return h('label', { class: 'bot-toggle', title: 'Visits from cloud-hosting networks (data centres) are usually bots. They are hidden unless this is on.' },
+    h('input', { type: 'checkbox', checked: state.bots, onchange: (e) => { state.bots = e.target.checked; localStorage.setItem('vs_bots', state.bots ? '1' : ''); render(); } }),
+    ' Show suspected bots');
 }
 const isoDay = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function setFilter(kind, k) {
@@ -257,7 +266,9 @@ async function viewDashboard(main) {
         compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
       cmp ? h('span', { class: 'muted' }, d.compare.partial
         ? `${cmp.label} up to ${(to - from) <= DAY + 2 * 3600e3 ? clock(d.compare.cut) : 'the same time'} (${new Date(d.compare.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${(to - from) > DAY + 2 * 3600e3 ? ' – ' + new Date(d.compare.cut).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}), so the numbers are like for like`
-        : `${cmp.label} (${cmp.range})`) : null);
+        : `${cmp.label} (${cmp.range})`) : null,
+      !state.bots && d.bots ? h('span', { class: 'muted' }, '· ', n(d.bots), ' suspected bot visit' + (d.bots === 1 ? '' : 's') + ' hidden (',
+        h('a', { href: '#/tech/bot_network' }, 'see which'), ')') : null);
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
       const metricName = { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' };
@@ -420,8 +431,11 @@ async function viewReport(main, kinds) {
     card.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
     try {
       const d = await api('/api/list?' + qs({ kind, limit: 200 }));
-      card.replaceChildren(h('h3', {}, DIMS[kind].title, h('span', { class: 'muted small' }, HIT_KINDS.has(kind) ? '' : `· ${n(d.total.visits)} visits in this period`)),
-        rankedList(kind, d.rows, { total: HIT_KINDS.has(kind) ? null : d.total.visits, full: true }));
+      const bots = kind === 'bot_network';
+      const total = bots ? d.rows.reduce((a, r) => a + r.n, 0) : d.total.visits;
+      card.replaceChildren(h('h3', {}, DIMS[kind].title, h('span', { class: 'muted small' }, HIT_KINDS.has(kind) ? ''
+          : bots ? `· ${n(total)} visits from cloud-hosting networks in this period, ${state.bots ? 'included in' : 'left out of'} your other reports` : `· ${n(total)} visits in this period`)),
+        rankedList(kind, d.rows, { total: HIT_KINDS.has(kind) ? null : total, full: true }));
     } catch (e) { card.replaceChildren(h('p', { class: 'err pad' }, e.message)); }
   };
   load();
@@ -456,7 +470,8 @@ function visitRow(v, ref) {
   return h('tr', { class: 'click', tabindex: 0, onclick: () => openVisit(v.id), onkeydown: (e) => { if (e.key === 'Enter') openVisit(v.id); } },
     h('td', { class: 'when' }, dateTime(v.start), live ? h('div', { class: 'small', style: 'color:var(--good)' }, '● online') : h('div', { class: 'small muted' }, timeAgo(v.start, ref))),
     h('td', {}, h('div', {}, where(v)), h('div', { class: 'small muted' }, v.ip || '', v.org ? ' · ' + v.org : '', ' ',
-      h('span', { class: 'badge' + (v.visit_no > 1 ? '' : ' new') }, v.visit_no > 1 ? 'visit #' + v.visit_no : 'new'))),
+      h('span', { class: 'badge' + (v.visit_no > 1 ? '' : ' new') }, v.visit_no > 1 ? 'visit #' + v.visit_no : 'new'),
+      v.bot ? h('span', { class: 'badge bot', title: 'From a cloud-hosting network: probably a bot' }, 'bot?') : null)),
     h('td', { class: 'num' }, n(v.actions)),
     h('td', { class: 'num' }, dur((v.last - v.start) / 1000)),
     h('td', { class: 'ellip' }, source(v), v.utm_campaign ? h('div', { class: 'small muted' }, 'Campaign: ' + v.utm_campaign) : null),
@@ -480,6 +495,7 @@ async function openVisit(id) {
       ['Time on site', dur((v.last - v.start) / 1000)], ['Actions', v.actions], ['Came from', v.referrer || v.ref_domain || 'Direct'],
       ['Search terms', v.search], ['Campaign', [v.utm_campaign, v.utm_source, v.utm_medium].filter(Boolean).join(' / ')],
       ['Browser', v.browser], ['OS', v.os], ['Device', v.device + (v.screen ? ' · ' + v.screen : '')], ['Language', v.lang],
+      ['Suspected bot', v.bot ? 'Yes: this visit came from a cloud-hosting network (' + (v.org || 'unknown') + '), where real visitors are rare' : null],
     ].filter(([, val]) => val);
     const icon = { pv: '📄', out: '↗', dl: '⬇', ev: '★' };
     drawer.replaceChildren(
@@ -511,7 +527,7 @@ async function viewLive(main) {
   const seen = new Set();
   const icon = { pv: '📄', out: '↗', dl: '⬇', ev: '★' };
   const tick = async () => {
-    const d = await api('/api/live?' + new URLSearchParams({ site: state.site, since }));
+    const d = await api('/api/live?' + new URLSearchParams({ site: state.site, since, ...(state.bots ? { bots: '1' } : {}) }));
     big.textContent = n(d.online.length);
     onlineList.replaceChildren(...(d.online.length ? d.online.map((v) => h('tr', { class: 'click', onclick: () => openVisit(v.id) },
       h('td', {}, where(v), h('div', { class: 'small muted' }, v.browser + ' · ' + v.device)),

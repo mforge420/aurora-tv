@@ -22,6 +22,7 @@ Optional:
 
 - **Pageviews** (single-page apps too: `history.pushState` / back-forward), **time on page** (counted only while the tab is visible), **outbound links**, **downloads** (pdf, zip, apk, dmg, exe, …) and **custom events**.
 - Per visit: location (country, region, city from Cloudflare), IP and network/ISP, browser, OS, device type, screen size, language, referrer, search terms (when the search engine passes them), UTM campaign/source/medium, landing and exit page, and new vs returning visitors.
+- **Suspected bots:** visits from cloud-hosting networks (AWS, Google Cloud, Azure, Huawei/Alibaba/Tencent Cloud, DigitalOcean, OVH, Hetzner and others) are kept but marked, and left out of every report unless *Show suspected bots* is ticked. *Tech → Suspected bots* lists them by network. Cloudflare, Akamai and Fastly aren't marked, because iCloud Private Relay and Cloudflare WARP carry real people through them. VPN users who exit through a hosting network can be marked by mistake; turn the switch on to see them.
 - A visit ends after 30 minutes of inactivity. Visitors are recognised with a random ID in the site's localStorage (no cookies). Bots, headless browsers and pages on other domains are ignored.
 
 ## Dashboard
