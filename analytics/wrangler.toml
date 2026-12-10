@@ -10,7 +10,7 @@ binding = "DB"
 database_name = "visitor-stats"
 database_id = "c5fffd53-1656-4ea9-802d-9d95dba335be"
 
-# Hourly: summarise finished days (and, at 03:17 UTC, clean up data older than ~13 months)
+# Hourly: summarise finished days (and, at 03:17 UTC, clean up data older than 3 years)
 [triggers]
 crons = ["17 * * * *"]
 

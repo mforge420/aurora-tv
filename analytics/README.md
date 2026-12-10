@@ -34,7 +34,7 @@ Optional:
 - **Content / Links / Locations / Tech:** full reports. Click any row to filter the visitor log (and every other report) to those visits.
 - Date ranges: today, yesterday, 7/30/90 days, this/last month, 12 months, or custom.
 
-Data older than ~13 months is deleted by a daily cron.
+Data older than 3 years is deleted by a daily cron (`RETENTION` in `src/worker.js`).
 
 ### Staying inside the free plan
 

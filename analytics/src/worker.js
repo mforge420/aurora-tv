@@ -19,7 +19,7 @@ const now = () => Date.now();
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const SESSION_GAP = 30 * MIN; // matches the tracker
 const ONLINE_WINDOW = 5 * MIN;
-const RETENTION = 400 * DAY;
+const RETENTION = 1096 * DAY; // 3 years
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const randomToken = (bytes = 32) => b64url(crypto.getRandomValues(new Uint8Array(bytes)));
 async function sha256(s) { return b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
@@ -787,7 +787,7 @@ export default {
       return path === '/c' ? new Response(null, { status: 204, headers: CORS }) : err(500, 'Server error');
     }
   },
-  // hourly: summarise finished days; once a day also drop data older than ~13 months and expired logins
+  // hourly: summarise finished days; once a day also drop data older than 3 years and expired logins
   async scheduled(event, env) {
     await ensureSchema(env);
     const { results: sites } = await env.DB.prepare('SELECT id, tz, first_visit FROM sites').all();
