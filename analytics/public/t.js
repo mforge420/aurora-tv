@@ -3,8 +3,13 @@
    Custom events: window.vstats && vstats.event('signup')
    Exclude yourself: open https://yoursite/#stats-ignore once in each browser (#stats-track undoes it). */
 (function () {
+  // currentScript is empty when a page builder or optimiser injects the tag; find it by its src instead
   var me = document.currentScript;
-  if (!me || window.vstats) return;
+  if (!me || !/\/t\.js(\?|$)/.test(me.src || '')) {
+    var all = document.querySelectorAll('script[data-site][src*="/t.js"]');
+    me = all[all.length - 1];
+  }
+  if (!me || window.vstats) { if (!me && window.console) console.warn('Visitor Stats: tracking script tag not found (it needs data-site)'); return; }
   var site = me.getAttribute('data-site'), endpoint = new URL(me.src).origin + '/c';
   var store; try { store = window.localStorage; } catch (e) {}
   function get(k) { try { return store.getItem(k); } catch (e) { return null; } }

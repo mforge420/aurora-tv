@@ -16,3 +16,7 @@ crons = ["17 3 * * *"]
 
 # Secret (set with `wrangler secret put SETUP_KEY`): one-time key that lets the owner
 # create the admin password on first visit.
+
+# Worker logs (dashboard → Workers → visitor-stats → Logs): includes why a hit was dropped
+[observability]
+enabled = true

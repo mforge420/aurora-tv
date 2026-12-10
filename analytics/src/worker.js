@@ -155,18 +155,20 @@ async function collect(req, env) {
   if (raw.length > 8192) return new Response(null, { status: 413, headers: CORS });
   let d; try { d = JSON.parse(raw); } catch { return new Response(null, { status: 400, headers: CORS }); }
   const done = () => new Response(null, { status: 204, headers: CORS });
+  // why a hit was not recorded: shows in the Worker's logs (wrangler tail / dashboard → Logs)
+  const drop = (why) => { console.log('collect dropped:', why); return done(); };
   const siteId = int(d.s);
   const site = siteId && await getSite(env, siteId);
-  if (!site) return done();
+  if (!site) return drop('unknown site ' + d.s);
   const ua = req.headers.get('user-agent') || '';
-  if (!ua || BOT_RE.test(ua)) return done();
+  if (!ua || BOT_RE.test(ua)) return drop('bot ' + ua.slice(0, 80));
   const pageUrl = str(d.u, 2000);
   const origin = req.headers.get('origin');
-  if (!sameSite(hostOf(origin || pageUrl), site.domain)) return done(); // someone else's page
+  if (!sameSite(hostOf(origin || pageUrl), site.domain)) return drop(`domain mismatch: ${origin || pageUrl} is not ${site.domain}`); // someone else's page
   const ip = req.headers.get('cf-connecting-ip') || '';
-  if (site.ignore_ips && site.ignore_ips.split(/[\s,]+/).includes(ip)) return done();
+  if (site.ignore_ips && site.ignore_ips.split(/[\s,]+/).includes(ip)) return drop('ignored IP');
   const sid = str(d.i, 40), vid = str(d.v, 40), hid = str(d.h, 40);
-  if (!sid || !vid) return done();
+  if (!sid || !vid) return drop('missing visitor/session id');
   const visitId = siteId + ':' + sid;
   const t = now();
 
@@ -376,6 +378,7 @@ export default {
         return await collect(req, env);
       }
       if (path === '/t.js') {
+        console.log('t.js requested by', req.headers.get('referer') || '(no referer)');
         return new Response(PAGES['/t.js'][0], { headers: { 'content-type': PAGES['/t.js'][1], 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
       }
       if (path.startsWith('/api/')) {
