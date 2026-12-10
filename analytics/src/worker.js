@@ -315,17 +315,26 @@ async function handleAdmin(req, env, path, url) {
   if (path === '/api/dashboard') {
     const span = to - from;
     const bucket = span <= 2 * DAY ? HOUR : DAY;
+    // Comparison window (client picks: previous day/period, same day last week, …). When the range
+    // includes now, the comparison stops at the same point in time: today until 3pm vs yesterday until 3pm.
+    let cfrom = int(q('cfrom'), from - span), cto = int(q('cto'), from);
+    if (cto <= cfrom || cto - cfrom > 3 * span + 2 * HOUR) { cfrom = from - span; cto = from; }
+    const elapsed = Math.max(0, Math.min(now(), to) - from);
+    const cut = Math.min(cto, cfrom + elapsed);
+    const seriesStmt = (a, z) => env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions
+        FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} GROUP BY b ORDER BY b`).bind(tz, bucket, siteId, a, z, ...flt.args);
     const stmts = [
       summaryStmt(env, siteId, from, to, flt),
-      summaryStmt(env, siteId, from - span, from, flt), // previous period, for the change arrows
-      env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions
-        FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} GROUP BY b ORDER BY b`).bind(tz, bucket, siteId, from, to, ...flt.args),
+      summaryStmt(env, siteId, cfrom, cut, flt), // comparison, up to the same time
+      seriesStmt(from, to),
       env.DB.prepare('SELECT COUNT(*) AS n FROM visits WHERE site_id = ? AND last > ?').bind(siteId, now() - ONLINE_WINDOW),
+      seriesStmt(cfrom, cto), // whole comparison window, drawn behind the current line
       ...DASH_LISTS.map((k) => listStmt(env, k, siteId, from, to, 10, flt)),
     ];
     const r = await env.DB.batch(stmts);
-    const lists = Object.fromEntries(DASH_LISTS.map((k, i) => [k, r[4 + i].results]));
-    return json({ summary: r[0].results[0], previous: r[1].results[0], series: r[2].results, bucket, online: r[3].results[0].n, lists });
+    const lists = Object.fromEntries(DASH_LISTS.map((k, i) => [k, r[5 + i].results]));
+    return json({ summary: r[0].results[0], previous: r[1].results[0], series: r[2].results, cseries: r[4].results, bucket,
+      compare: { from: cfrom, to: cto, cut, partial: cut < cto }, online: r[3].results[0].n, lists, now: now() });
   }
   if (path === '/api/list') {
     const kind = q('kind');

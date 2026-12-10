@@ -180,3 +180,15 @@ table.data td, table.data th { padding: 4px 14px; border-bottom: 1px solid var(-
   .tile .value { font-size: 20px; }
   .log .hide-sm { display: none; }
 }
+
+/* period comparison */
+.compare-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: -4px 0 10px; font-size: 13px; }
+.compare-row select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-left: 4px; }
+.tile .delta .was { color: var(--text-3); }
+.chart .line.cmp { stroke: var(--text-3); stroke-dasharray: 5 4; stroke-width: 1.5; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-2); padding: 0 0 6px; }
+.legend .key, #tip .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--series-1); vertical-align: middle; margin-right: 6px; background: none; }
+.legend .key.cmp, #tip .key.cmp { border-top: 2px dashed var(--text-3); }
+#tip .tip-row { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.chart .mk { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); border: 2px solid var(--surface); transform: translate(-50%, -50%); pointer-events: none; display: none; }
+.chart .mk.cmp { background: var(--text-3); width: 8px; height: 8px; }

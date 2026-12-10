@@ -62,6 +62,7 @@ const state = {
   range: JSON.parse(localStorage.getItem('vs_range') || '{"preset":"7d"}'),
   filter: null, // { f, v, label }
   metric: 'visitors',
+  compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | year | none
 };
 let timers = [];
 const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
@@ -227,7 +228,9 @@ async function viewDashboard(main) {
   const body = h('div', {}, h('p', { class: 'loading' }, 'Loading…'));
   main.append(filtersRow(() => render()), body);
   const load = async () => {
-    const d = await api('/api/dashboard?' + qs());
+    const [from, to] = rangeBounds();
+    const cmp = compareInfo(from, to);
+    const d = await api('/api/dashboard?' + qs(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}));
     const s = d.summary, p = d.previous;
     const tiles = [
       ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Actions', s.actions, p.actions, n, true],
@@ -236,22 +239,37 @@ async function viewDashboard(main) {
       ['Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
       ['Returning visits', pct(s.returners, s.visits), pct(p.returners, p.visits), (x) => x + '%', true],
     ].map(([lbl, v, prev, f, upGood]) => {
-      let delta = h('span', {}, 'no earlier data');
-      if (prev) {
-        const ch = Math.round(((v - prev) / prev) * 100);
-        delta = ch === 0 ? h('span', {}, 'same as before') : h('span', { class: (ch > 0 ? 'up ' : 'down ') + ((ch > 0) === upGood ? 'good' : 'bad') }, Math.abs(ch) + '% vs previous');
+      let delta = null;
+      if (cmp) {
+        const was = h('span', { class: 'was' }, ' from ' + f(prev));
+        if (!prev) delta = v ? h('span', {}, h('span', { class: 'up good' }, 'new'), was) : h('span', {}, 'no change');
+        else {
+          const ch = Math.round(((v - prev) / prev) * 100);
+          delta = ch === 0 ? h('span', {}, 'no change', was)
+            : h('span', {}, h('span', { class: (ch > 0 ? 'up ' : 'down ') + ((ch > 0) === upGood ? 'good' : 'bad') }, Math.abs(ch) + '%'), was);
+        }
       }
-      return h('div', { class: 'tile' }, h('div', { class: 'label' }, lbl), h('div', { class: 'value' }, f(v)), h('div', { class: 'delta' }, delta));
+      return h('div', { class: 'tile', title: cmp ? `${cmp.long}${d.compare.partial ? ' (up to the same time)' : ''}: ${f(prev)}` : null },
+        h('div', { class: 'label' }, lbl), h('div', { class: 'value' }, f(v)), delta ? h('div', { class: 'delta' }, delta) : null);
     });
+    const compareRow = h('div', { class: 'compare-row' },
+      h('label', {}, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
+        compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+      cmp ? h('span', { class: 'muted' }, d.compare.partial
+        ? `${cmp.label} up to ${(to - from) <= DAY + 2 * 3600e3 ? clock(d.compare.cut) : 'the same time'} (${new Date(d.compare.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${(to - from) > DAY + 2 * 3600e3 ? ' – ' + new Date(d.compare.cut).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}), so the numbers are like for like`
+        : `${cmp.label} (${cmp.range})`) : null);
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
       const metricName = { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' };
-      const [from, to] = rangeBounds();
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
             h('button', { class: state.metric === k ? 'on' : '', onclick: () => { state.metric = k; drawChart(); } }, nm)))),
-        lineChart(fillSeries(d.series, d.bucket, from, to), metricName[state.metric], d.bucket));
+        lineChart({
+          points: fillSeries(d.series, d.bucket, from, to, true), cpoints: cmp ? fillSeries(d.cseries, d.bucket, d.compare.from, d.compare.to) : null,
+          axis: fillSeries([], d.bucket, from, to), name: metricName[state.metric], bucket: d.bucket,
+          mainLabel: cmp ? cmp.mainLabel : null, cmpLabel: cmp ? cmp.short : null,
+        }));
     };
     drawChart();
     const card = (kind, title, rows, view) => h('div', { class: 'card' },
@@ -272,17 +290,17 @@ async function viewDashboard(main) {
     const site = currentSite();
     const hint = !s.visits && !site.last_visit ? h('div', { class: 'card pad', style: 'margin-bottom:14px' },
       h('b', {}, 'No visits recorded yet. '), 'Add the tracking code to your website to start collecting stats. ', h('a', { href: '#/sites' }, 'Get the tracking code')) : null;
-    body.replaceChildren(hint || '', h('div', { class: 'tiles' }, tiles), chartCard, h('div', { class: 'grid' }, cards));
+    body.replaceChildren(hint || '', compareRow, h('div', { class: 'tiles' }, tiles), chartCard, h('div', { class: 'grid' }, cards));
   };
   await load().catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
   timers.push(setInterval(() => { if (document.visibilityState === 'visible') load().catch(() => {}); }, 60e3));
 }
 
-function fillSeries(rows, bucket, from, to) {
+function fillSeries(rows, bucket, from, to, untilNow = false) {
   const tz = -new Date().getTimezoneOffset() * 60e3;
   const byB = new Map(rows.map((r) => [r.b, r]));
   const out = [];
-  const last = Math.min(to, bucket < DAY ? Date.now() + 3600e3 : to); // don't draw future hours as zero
+  const last = untilNow ? Math.min(to, Date.now() + 1) : to; // the current line stops at now instead of dropping to zero
   for (let t = from; t < last; t = bucket < DAY ? t + bucket : addDays(t, 1)) {
     const b = Math.floor((t + tz) / bucket);
     const r = byB.get(b) || {};
@@ -291,58 +309,99 @@ function fillSeries(rows, bucket, from, to) {
   return out;
 }
 
-function lineChart(points, name, bucket) {
+// Current period as a solid line; optional comparison period as a dashed line behind it,
+// aligned by position (hour 3 vs hour 3, day 2 vs day 2). The x axis always spans the whole range.
+function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel }) {
   const wrap = h('div', { class: 'chart' });
   const W = 1000, H = 240, padL = 40, padR = 10, padT = 12, padB = 26;
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over time` });
-  const vals = points.map((p) => p[state.metric]);
-  const max = Math.max(1, ...vals);
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over time` + (cpoints ? `, compared with ${cmpLabel}` : '') });
+  const m = state.metric;
+  const N = Math.max(axis.length, 1);
+  const cps = cpoints ? cpoints.slice(0, N) : [];
+  const max = Math.max(1, ...points.map((p) => p[m]), ...cps.map((p) => p[m]));
   const step = niceStep(max / 4), top = Math.ceil(max / step) * step;
-  const x = (i) => padL + (points.length <= 1 ? (W - padL - padR) / 2 : (i / (points.length - 1)) * (W - padL - padR));
+  const x = (i) => padL + (N <= 1 ? (W - padL - padR) / 2 : (i / (N - 1)) * (W - padL - padR));
   const y = (v) => padT + (1 - v / top) * (H - padT - padB);
   for (let v = 0; v <= top; v += step) {
     s.append(svg('line', { class: 'gridline', x1: padL, x2: W - padR, y1: y(v), y2: y(v) }));
     const t = svg('text', { class: 'axis', x: padL - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = compact(v); s.append(t);
   }
-  const labelEvery = Math.max(1, Math.ceil(points.length / 8));
-  const tickLabel = (p) => bucket < DAY ? new Date(p.t).toLocaleTimeString(undefined, { hour: 'numeric' }) : new Date(p.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  points.forEach((p, i) => {
+  const labelEvery = Math.max(1, Math.ceil(N / 8));
+  const tickLabel = (t) => bucket < DAY ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' }) : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  axis.forEach((p, i) => {
     if (i % labelEvery) return;
-    const t = svg('text', { class: 'axis', x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle' }); t.textContent = tickLabel(p); s.append(t);
+    const t = svg('text', { class: 'axis', x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === N - 1 ? 'end' : 'middle' }); t.textContent = tickLabel(p.t); s.append(t);
   });
-  if (!vals.some(Boolean)) {
+  if (!points.some((p) => p[m]) && !cps.some((p) => p[m])) {
     const t = svg('text', { class: 'empty', x: (W + padL) / 2, y: H / 2, 'text-anchor': 'middle' }); t.textContent = 'No visits in this period'; s.append(t);
   }
-  const d = points.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p[state.metric]).toFixed(1)).join('');
+  const path = (arr) => arr.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p[m]).toFixed(1)).join('');
+  if (cps.length) s.append(svg('path', { class: 'line cmp', d: path(cps), 'vector-effect': 'non-scaling-stroke' }));
   if (points.length) {
+    const d = path(points);
     s.append(svg('path', { class: 'area', d: d + `L${x(points.length - 1)},${y(0)}L${x(0)},${y(0)}Z` }));
     s.append(svg('path', { class: 'line', d, 'vector-effect': 'non-scaling-stroke' }));
   }
   const cross = svg('line', { class: 'cross', y1: padT, y2: H - padB, 'vector-effect': 'non-scaling-stroke', visibility: 'hidden' });
   s.append(cross);
-  // marker drawn as HTML so it stays round when the SVG stretches
-  const marker = h('div', { style: 'position:absolute;width:10px;height:10px;border-radius:50%;background:var(--series-1);border:2px solid var(--surface);transform:translate(-50%,-50%);pointer-events:none;display:none' });
+  // markers drawn as HTML so they stay round when the SVG stretches
+  const dot = (cls) => h('div', { class: 'mk ' + cls });
+  const marker = dot(''), cmarker = dot('cmp');
+  const when = (t) => bucket < DAY ? new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const place = (mk, i, v, r) => { mk.style.display = 'block'; mk.style.left = (14 + (x(i) / W) * r.width) + 'px'; mk.style.top = ((y(v) / H) * r.height) + 'px'; };
   const move = (e) => {
     const r = s.getBoundingClientRect();
     const fx = ((e.clientX - r.left) / r.width) * W;
-    const i = Math.max(0, Math.min(points.length - 1, Math.round(((fx - padL) / (W - padL - padR)) * (points.length - 1))));
-    const p = points[i]; if (!p) return;
+    const i = Math.max(0, Math.min(N - 1, Math.round(((fx - padL) / (W - padL - padR)) * (N - 1))));
+    const p = points[i], c = cps[i];
     cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
-    marker.style.display = 'block';
-    marker.style.left = (14 + (x(i) / W) * r.width) + 'px';
-    marker.style.top = ((y(p[state.metric]) / H) * r.height) + 'px';
-    const when = bucket < DAY ? new Date(p.t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : new Date(p.t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    showTip(e.clientX, r.top + (y(p[state.metric]) / H) * r.height, h('div', {}, h('b', {}, n(p[state.metric]))), h('div', {}, h('span', { class: 'key' }), name + ' · ' + when));
+    if (p) place(marker, i, p[m], r); else marker.style.display = 'none';
+    if (c) place(cmarker, i, c[m], r); else cmarker.style.display = 'none';
+    const rows = [];
+    if (p) rows.push(h('div', { class: 'tip-row' }, h('b', {}, n(p[m])), h('span', {}, h('span', { class: 'key' }), when(p.t))));
+    else rows.push(h('div', { class: 'tip-row muted' }, h('b', {}, '–'), h('span', {}, h('span', { class: 'key' }), when(axis[i].t) + ' (not yet)')));
+    if (c) rows.push(h('div', { class: 'tip-row' }, h('b', {}, n(c[m])), h('span', {}, h('span', { class: 'key cmp' }), when(c.t))));
+    showTip(e.clientX, r.top + (y(p ? p[m] : c ? c[m] : 0) / H) * r.height, ...rows, h('div', { class: 'muted' }, name));
   };
   s.addEventListener('pointermove', move);
-  s.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); marker.style.display = 'none'; hideTip(); });
+  s.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); marker.style.display = 'none'; cmarker.style.display = 'none'; hideTip(); });
+  const legend = cps.length ? h('div', { class: 'legend' }, h('span', {}, h('span', { class: 'key' }), mainLabel), h('span', {}, h('span', { class: 'key cmp' }), cmpLabel)) : null;
   // table view for screen readers / exact numbers
   const table = h('details', { class: 'small muted', style: 'margin-top:6px' }, h('summary', {}, 'Show as table'),
-    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Actions'))),
-      h('tbody', {}, points.map((p) => h('tr', {}, h('td', {}, tickLabel(p)), h('td', {}, n(p.visitors)), h('td', {}, n(p.visits)), h('td', {}, n(p.actions)))))));
-  wrap.append(s, marker, table);
+    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Actions'),
+      cps.length ? h('th', {}, name + ' · ' + cmpLabel) : null)),
+      h('tbody', {}, axis.map((a, i) => { const p = points[i]; return h('tr', {}, h('td', {}, tickLabel(a.t)), h('td', {}, p ? n(p.visitors) : '–'), h('td', {}, p ? n(p.visits) : '–'),
+        h('td', {}, p ? n(p.actions) : '–'), cps.length ? h('td', {}, cps[i] ? n(cps[i][m]) : '–') : null); }))));
+  wrap.append(legend || '', s, marker, cmarker, table);
   return wrap;
 }
+
+// ------------------------------------------------------------------ comparison periods
+const isOneDay = (from, to) => to - from <= DAY + 2 * 3600e3; // DST days are 23-25 h
+function compareOptions(from, to) {
+  if (isOneDay(from, to)) return [['prev', state.range.preset === 'today' ? 'Yesterday' : 'The day before'], ['week', 'Same day last week'], ['none', 'Nothing']];
+  return [['prev', 'Previous period'], ['week', '1 week earlier'], ['year', 'Same period last year'], ['none', 'Nothing']];
+}
+function compareInfo(from, to) {
+  const opts = compareOptions(from, to).map(([k]) => k);
+  const key = opts.includes(state.compare) ? state.compare : 'prev';
+  if (key === 'none') return null;
+  const oneDay = isOneDay(from, to);
+  const days = Math.max(1, Math.round((to - from) / DAY));
+  let cf, ct;
+  if (key === 'prev') { cf = addDays(from, -days); ct = from; }
+  else if (key === 'week') { cf = addDays(from, -7); ct = addDays(to, -7); }
+  else { const a = new Date(from), b = new Date(to); a.setFullYear(a.getFullYear() - 1); b.setFullYear(b.getFullYear() - 1); cf = a.getTime(); ct = b.getTime(); }
+  const dayName = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const today = startOfDay(Date.now());
+  const short = oneDay ? (cf === addDays(today, -1) ? 'Yesterday' : new Date(cf).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))
+    : key === 'prev' ? `Previous ${days} days` : key === 'week' ? '1 week earlier' : 'Last year';
+  const mainLabel = oneDay ? (from === today ? 'Today' : new Date(from).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })) : 'This period';
+  const long = oneDay ? (short === 'Yesterday' ? 'yesterday' : dayName(cf)) : key === 'prev' ? `the previous ${days} days` : key === 'week' ? 'one week earlier' : 'the same period last year';
+  const fmtD = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(t).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+  return { key, from: cf, to: ct, short, mainLabel, long, label: 'Compared with ' + long, range: oneDay ? fmtD(cf) : fmtD(cf) + ' – ' + fmtD(ct - 1) };
+}
+
 function niceStep(raw) {
   if (raw <= 1) return 1;
   const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
