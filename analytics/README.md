@@ -28,6 +28,7 @@ Optional:
 ## Dashboard
 
 - **Dashboard:** visitors, visits, actions, actions per visit, average time, bounce rate and returning visitors, each compared with the previous period; a chart per hour/day; top pages, referrers, countries, entrances, browsers, OS, devices, searches, campaigns, outbound links, downloads and events.
+- **World map** (dashboard, Locations, Live): countries shaded by visits or, under *Cities*, a dot per location sized by visits; the Live map shows who's online now. Click a country or city to see those visits. Country outlines are Natural Earth (public domain) via `world-atlas`, projected at build time into `/world.json`. Visitor coordinates come from Cloudflare, rounded to about 1 km.
 - **Visitors:** a log of every visit. Click a visit to see each page viewed, with times, and that visitor's earlier visits.
 - **Live:** who's online now (active in the last 5 minutes) and a live feed of actions, updated every 5 seconds.
 - **Content / Links / Locations / Tech:** full reports. Click any row to filter the visitor log (and every other report) to those visits.

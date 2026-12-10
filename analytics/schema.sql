@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS visits (
   browser TEXT, os TEXT, device TEXT, screen TEXT, lang TEXT,
   referrer TEXT, ref_domain TEXT, search TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT,
   landing TEXT, exit_page TEXT,
-  bot INTEGER NOT NULL DEFAULT 0 -- 1 = suspected bot (visit from a cloud-hosting network)
+  bot INTEGER NOT NULL DEFAULT 0, -- 1 = suspected bot (visit from a cloud-hosting network)
+  lat REAL, lon REAL -- visitor location, rounded to ~1 km
 );
 CREATE INDEX IF NOT EXISTS visits_site_start ON visits (site_id, start);
 CREATE INDEX IF NOT EXISTS visits_site_last ON visits (site_id, last);

@@ -197,3 +197,31 @@ table.data td, table.data th { padding: 4px 14px; border-bottom: 1px solid var(-
 /* suspected bots */
 .bot-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .badge.bot { background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: transparent; color: var(--bad); }
+
+/* world map: sequential one-hue ramp, light → dark = few → many (dark mode runs the other way) */
+:root { --map-empty: #e6e8eb; --seq-1: #b6d5f8; --seq-2: #84b9f3; --seq-3: #519ced; --seq-4: #257de0; --seq-5: #1757ac; }
+@media (prefers-color-scheme: dark) {
+  :root { --map-empty: #2a2c30; --seq-1: #173a66; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #6aabf1; --seq-5: #b6d5f8; }
+}
+.map-card { margin-bottom: 14px; }
+.map-card h3 .seg button { padding: 3px 9px; font-size: 12px; }
+.map-wrap { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.map-wrap.with-side { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); }
+.map-box { padding: 0 14px 10px; }
+.map-side { border-left: 1px solid var(--grid); }
+svg.map { display: block; width: 100%; height: auto; }
+svg.map .country, svg.map .small { stroke: var(--surface); stroke-width: .5; transition: opacity .1s; }
+svg.map circle.small.has { stroke-width: 1.5; }
+svg.map .country.has { cursor: pointer; }
+svg.map .country.has:hover { stroke: var(--text); stroke-width: 1; }
+svg.map .city { fill: var(--series-1); fill-opacity: .7; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+svg.map .city:hover { fill-opacity: 1; stroke: var(--text); }
+.map-legend { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; padding: 4px 0 0; }
+.map-legend .lg { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.map-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+svg.map.live .live-dot { cursor: pointer; }
+svg.map.live .core { fill: var(--good); stroke: var(--surface); stroke-width: 1.5; }
+svg.map.live .pulse { fill: var(--good); opacity: .5; transform-origin: center; transform-box: fill-box; animation: pulse 1.8s ease-out infinite; }
+@keyframes pulse { from { transform: scale(1); opacity: .5; } to { transform: scale(4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { svg.map.live .pulse { animation: none; } }
+@media (max-width: 900px) { .map-wrap.with-side { grid-template-columns: 1fr; } .map-side { border-left: 0; border-top: 1px solid var(--grid); } }

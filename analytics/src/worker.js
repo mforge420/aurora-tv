@@ -48,6 +48,11 @@ function ensureSchema(env) {
       await env.DB.prepare('ALTER TABLE visits ADD COLUMN bot INTEGER NOT NULL DEFAULT 0').run();
       await markBotVisits(env);
     } catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
+    // v3: visitor coordinates for the map (rounded to ~1 km)
+    for (const col of ['lat', 'lon']) {
+      try { await env.DB.prepare(`ALTER TABLE visits ADD COLUMN ${col} REAL`).run(); }
+      catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
+    }
   })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
 }
@@ -64,6 +69,7 @@ const BOT_NETWORKS = ['amazon', 'google llc', 'google cloud', 'microsoft', 'azur
   'cdn77', 'g-core', 'gcore', 'servers.com', 'equinix', 'latitude.sh', 'cherry servers', 'interserver', 'hivelocity', 'worldstream', 'ipxo',
   'clouvider', 'tzulo', 'dedipath', 'hostroyale', 'host royale', 'pq hosting', 'aeza', 'stark industries', 'frantech', 'buyvm', 'racknerd',
   'hostpapa', 'a2 hosting', 'bluehost', 'siteground', 'liquid web', 'dreamhost', 'upcloud', 'ovhcloud', 'packethub', 'tier.net', 'serverion'];
+const coord = (v, max) => { const x = parseFloat(v); return Number.isFinite(x) && Math.abs(x) <= max && x !== 0 ? Math.round(x * 100) / 100 : null; };
 const isBotNetwork = (org) => { const o = String(org || '').toLowerCase(); return !!o && BOT_NETWORKS.some((t) => o.includes(t)); };
 const BOT_SQL = '(' + BOT_NETWORKS.map((t) => `instr(lower(org), '${t.replace(/'/g, "''")}') > 0`).join(' OR ') + ')';
 // flags older visits (recorded before the flag existed, or imported); runs on upgrade and daily
@@ -225,12 +231,13 @@ async function collect(req, env) {
     if (!refDomain && utm.s) refDomain = '(' + str(utm.s, 80).toLowerCase() + ')';
     const sw = int(d.sw), sh = int(d.sh);
     stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
-      browser, os, device, screen, lang, referrer, ref_domain, search, utm_source, utm_medium, utm_campaign, landing, exit_page, bot)
-      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      browser, os, device, screen, lang, referrer, ref_domain, search, utm_source, utm_medium, utm_campaign, landing, exit_page, bot, lat, lon)
+      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       visitId, siteId, vid, t, t, Math.max(1, int(d.n, 1)), ip, str(cf.asOrganization, 120) || null, str(cf.country, 2) || null,
       str(cf.region, 80) || null, str(cf.city, 80) || null, browser, os, device, sw && sh ? `${sw}x${sh}` : null,
       str(d.l, 20) || null, referrer || null, refDomain || null, search, str(utm.s, 120) || null, str(utm.m, 120) || null,
-      str(utm.c, 120) || null, type === 'pv' ? target : null, type === 'pv' ? target : null, isBotNetwork(cf.asOrganization) ? 1 : 0));
+      str(utm.c, 120) || null, type === 'pv' ? target : null, type === 'pv' ? target : null, isBotNetwork(cf.asOrganization) ? 1 : 0,
+      coord(cf.latitude, 90), coord(cf.longitude, 180)));
   }
   stmts.push(env.DB.prepare('INSERT OR IGNORE INTO hits (id, visit_id, site_id, ts, type, url, title) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(siteId + ':' + hid, visitId, siteId, t, type, target, type === 'pv' ? str(d.ti, 300) || null : null));
@@ -367,6 +374,15 @@ async function handleAdmin(req, env, path, url) {
     return json({ summary: r[0].results[0], previous: r[1].results[0], series: r[2].results, cseries: r[4].results, bucket,
       compare: { from: cfrom, to: cto, cut, partial: cut < cto }, online: r[3].results[0].n, bots: r[3].results[0].bots, lists, now: now() });
   }
+  if (path === '/api/map') {
+    const [countries, points] = await env.DB.batch([
+      env.DB.prepare(`SELECT country AS k, COUNT(*) AS n FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql}
+        AND country IS NOT NULL GROUP BY country ORDER BY n DESC`).bind(siteId, from, to, ...flt.args),
+      env.DB.prepare(`SELECT ROUND(lat, 1) AS lat, ROUND(lon, 1) AS lon, COUNT(*) AS n, MAX(city) AS city, MAX(country) AS country FROM visits
+        WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} AND lat IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC LIMIT 1500`).bind(siteId, from, to, ...flt.args),
+    ]);
+    return json({ countries: countries.results, points: points.results });
+  }
   if (path === '/api/list') {
     const kind = q('kind');
     if (!VISIT_DIMS[kind] && !HIT_DIMS[kind]) return err(400, 'Unknown list');
@@ -396,7 +412,7 @@ async function handleAdmin(req, env, path, url) {
     const since = Math.max(int(q('since'), 0), now() - HOUR);
     const nb = q('bots') === '1' ? '' : ' AND bot = 0', nbv = q('bots') === '1' ? '' : ' AND v.bot = 0';
     const [online, hits] = await env.DB.batch([
-      env.DB.prepare(`SELECT id, start, last, actions, visit_no, country, city, browser, os, device, ref_domain, exit_page, bot FROM visits
+      env.DB.prepare(`SELECT id, start, last, actions, visit_no, country, city, browser, os, device, ref_domain, exit_page, bot, lat, lon FROM visits
         WHERE site_id = ? AND last > ?${nb} ORDER BY last DESC LIMIT 200`).bind(siteId, now() - ONLINE_WINDOW),
       env.DB.prepare(`SELECT h.id, h.ts, h.type, h.url, h.title, v.id AS visit_id, v.country, v.city, v.browser, v.os, v.device, v.ref_domain,
         v.search, v.visit_no, v.actions, v.start FROM hits h JOIN visits v ON v.id = h.visit_id
@@ -451,15 +467,17 @@ async function importClicky(req, env) {
       const lang = LANGS[str(v.language, 40).toLowerCase().split(/[ (]/)[0]] || null;
       const refDomain = str(v.referrer_domain, 200).toLowerCase().replace(/^www\./, '') || null;
       const vid = 'ck_' + (str(v.uid, 40) || str(v.first_visit?.session_id, 40) || str(v.ip_address, 60) || v.session_id);
-      stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
-        browser, os, device, screen, lang, referrer, ref_domain, search, utm_campaign, landing, exit_page, bot)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`).bind(
+      // a re-run fills in coordinates for visits imported before the map existed
+      stmts.push(env.DB.prepare(`INSERT INTO visits (id, site_id, vid, start, last, actions, visit_no, ip, org, country, region, city,
+        browser, os, device, screen, lang, referrer, ref_domain, search, utm_campaign, landing, exit_page, bot, lat, lon)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET lat = excluded.lat, lon = excluded.lon WHERE visits.lat IS NULL AND excluded.lat IS NOT NULL`).bind(
         `${siteId}:ck_${v.session_id}`, siteId, vid, start, start + Math.max(0, int(v.time_total)) * 1000, Math.max(1, int(v.actions, 1)),
         Math.max(1, int(v.total_visits, 1)), str(v.ip_address, 60) || null, str(v.organization, 120) || null, cc,
         geo.length >= 3 ? geo[1] : null, geo.length >= 2 ? geo[0] : null, str(v.web_browser, 60) || 'Other', os || 'Other', device,
         str(v.screen_resolution, 20) || null, lang, str(v.referrer_url, 500) || null, refDomain,
         v.referrer_search ? str(v.referrer_search, 300) : null, str(v.campaign, 120) || null, v.landing_page ? clickyPath(v.landing_page) : null,
-        isBotNetwork(v.organization) ? 1 : 0));
+        isBotNetwork(v.organization) ? 1 : 0, coord(v.latitude, 90), coord(v.longitude, 180)));
     }
   } else {
     const TYPES = { pageview: 'pv', outbound: 'out', download: 'dl', click: 'ev' };
@@ -515,7 +533,7 @@ export default {
       }
       const page = PAGES[path] || (req.method === 'GET' && !path.includes('.') ? PAGES['/'] : null);
       if (!page) return new Response('Not found', { status: 404 });
-      return new Response(page[0], { headers: { 'content-type': page[1], 'cache-control': 'no-cache', ...SECURITY_HEADERS } });
+      return new Response(page[0], { headers: { 'content-type': page[1], 'cache-control': path === '/world.json' ? 'public, max-age=86400' : 'no-cache', ...SECURITY_HEADERS } });
     } catch (e) {
       console.error(e);
       return path === '/c' ? new Response(null, { status: 204, headers: CORS }) : err(500, 'Server error');

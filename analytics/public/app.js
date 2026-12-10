@@ -64,6 +64,7 @@ const state = {
   metric: 'visitors',
   compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | year | none
   bots: localStorage.getItem('vs_bots') === '1', // include suspected bots in reports
+  mapMode: localStorage.getItem('vs_map') || 'countries', // countries | cities
 };
 let timers = [];
 const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
@@ -289,7 +290,7 @@ async function viewDashboard(main) {
     const L = d.lists;
     const cards = [
       card('pages', 'Top pages', L.pages, 'content'), card('ref_domain', 'Referrers', L.ref_domain, 'links'),
-      card('country', 'Countries', L.country, 'locations'), card('landing', 'Entrances', L.landing, 'content'),
+      card('landing', 'Entrances', L.landing, 'content'),
       card('browser', 'Browsers', L.browser, 'tech'), card('os', 'Operating systems', L.os, 'tech'),
       card('device', 'Devices', L.device, 'tech'),
       L.search.length ? card('search', 'Searches', L.search, 'links') : null,
@@ -301,7 +302,9 @@ async function viewDashboard(main) {
     const site = currentSite();
     const hint = !s.visits && !site.last_visit ? h('div', { class: 'card pad', style: 'margin-bottom:14px' },
       h('b', {}, 'No visits recorded yet. '), 'Add the tracking code to your website to start collecting stats. ', h('a', { href: '#/sites' }, 'Get the tracking code')) : null;
-    body.replaceChildren(hint || '', compareRow, h('div', { class: 'tiles' }, tiles), chartCard, h('div', { class: 'grid' }, cards));
+    const mapCard = h('div', { class: 'card map-card' });
+    body.replaceChildren(hint || '', compareRow, h('div', { class: 'tiles' }, tiles), chartCard, mapCard, h('div', { class: 'grid' }, cards));
+    mapPanel(mapCard, { side: rankedList('country', L.country, { total: s.visits }), more: '#/locations/country' });
   };
   await load().catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
   timers.push(setInterval(() => { if (document.visibilityState === 'visible') load().catch(() => {}); }, 60e3));
@@ -420,12 +423,115 @@ function niceStep(raw) {
 }
 const compact = (v) => (v >= 1e6 ? +(v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? +(v / 1e3).toFixed(1) + 'k' : n(v));
 
+// ------------------------------------------------------------------ world map
+// Outlines come pre-projected from /world.json (Natural Earth 1 projection); the same projection
+// places latitude/longitude dots. Countries: shaded by visits (one-hue sequential ramp, 5 classes).
+// Cities: a dot per location, area proportional to visits.
+let worldData = null, worldMapCache = null; // promise / loaded data
+const loadWorld = () => (worldData ||= fetch('/world.json').then((r) => { if (!r.ok) throw new Error('map'); return r.json(); })
+  .then((w) => (worldMapCache = w)).catch((e) => { worldData = null; throw e; }));
+function project(W, lat, lon) {
+  const l = (lon * Math.PI) / 180, p = (lat * Math.PI) / 180, p2 = p * p, p4 = p2 * p2;
+  const x = l * (0.8707 - 0.131979 * p2 + p4 * (-0.013791 + p4 * (0.003971 * p2 - 0.001529 * p4)));
+  const y = p * (1.007226 + p2 * (0.015085 + p4 * (-0.044475 + 0.028874 * p2 - 0.005916 * p4)));
+  return [W.proj.tx + W.proj.k * x, W.proj.ty - W.proj.k * y];
+}
+// class breaks on a log scale, so one big country doesn't wash out the rest
+function mapBreaks(max) {
+  const out = [];
+  for (let i = 1; i <= 4; i++) { const b = Math.max(1, Math.round(Math.pow(max, i / 5))); if (!out.length || b > out[out.length - 1]) out.push(b); }
+  return out; // value v gets class = number of breaks below it
+}
+const mapClass = (v, breaks) => { let c = 1; for (const b of breaks) if (v > b) c++; return c; };
+
+async function mapPanel(card, { side, more } = {}) {
+  const box = h('div', { class: 'map-box' }, h('p', { class: 'loading' }, 'Loading map…'));
+  const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Map view' });
+  card.replaceChildren(h('h3', {}, 'Where visitors are', h('span', { class: 'spacer' }), modeSeg),
+    h('div', { class: 'map-wrap' + (side ? ' with-side' : '') }, box, side ? h('div', { class: 'map-side' }, side, more ? h('div', { class: 'more' }, h('a', { href: more }, 'All countries')) : null) : null));
+  let data;
+  try { [, data] = await Promise.all([loadWorld(), api('/api/map?' + qs())]); }
+  catch (e) { box.replaceChildren(h('p', { class: 'err pad' }, 'Map unavailable: ' + e.message)); return; }
+  const draw = () => {
+    modeSeg.replaceChildren(...[['countries', 'Countries'], ['cities', 'Cities']].map(([k, nm]) => h('button', { class: state.mapMode === k ? 'on' : '', onclick: () => { state.mapMode = k; localStorage.setItem('vs_map', k); draw(); } }, nm)));
+    box.replaceChildren(...worldMap(data, state.mapMode));
+  };
+  draw();
+}
+
+function worldMap(data, mode) {
+  const W = worldMapCache; // loaded by mapPanel before drawing
+  const total = data.countries.reduce((a, r) => a + r.n, 0);
+  const byCc = new Map(data.countries.map((r) => [r.k, r.n]));
+  const s = svg('svg', { viewBox: `0 0 ${W.w} ${W.h}`, class: 'map', role: 'img', 'aria-label': mode === 'cities' ? 'Map of visitor locations' : 'Map of visits by country' });
+  const max = Math.max(1, ...data.countries.map((r) => r.n));
+  const breaks = mapBreaks(max);
+  const shade = (cc) => (mode === 'countries' && byCc.get(cc) ? `var(--seq-${mapClass(byCc.get(cc), breaks)})` : 'var(--map-empty)');
+  const tipCountry = (e, cc) => {
+    const v = byCc.get(cc) || 0;
+    showTip(e.clientX, e.clientY, h('div', {}, h('b', {}, n(v)), ' visit' + (v === 1 ? '' : 's') + (total ? ` · ${pct(v, total)}%` : '')), h('div', {}, flag(cc) + country(cc)));
+  };
+  const hookCountry = (el, cc) => {
+    el.setAttribute('class', 'country' + (byCc.get(cc) ? ' has' : ''));
+    el.addEventListener('pointermove', (e) => tipCountry(e, cc));
+    el.addEventListener('pointerleave', hideTip);
+    if (byCc.get(cc)) el.addEventListener('click', () => { hideTip(); setFilter('country', cc); });
+  };
+  for (const [cc, d] of Object.entries(W.countries)) { const p = svg('path', { d, fill: shade(cc) }); hookCountry(p, cc); s.append(p); }
+  // countries too small to draw get a marker, shown when they have visits (or always in grey, tiny)
+  for (const [cc, [x, y]] of Object.entries(W.dots)) {
+    if ((mode === 'cities' || W.countries[cc]) && !byCc.get(cc)) continue; // drawn tiny countries: marker only when they have visits
+    const c = svg('circle', { cx: x, cy: y, r: byCc.get(cc) ? 6 : 1.6, fill: shade(cc) }); hookCountry(c, cc); c.classList.add('small'); s.append(c);
+  }
+  if (mode === 'cities') {
+    const pmax = Math.max(1, ...data.points.map((p) => p.n));
+    for (const p of [...data.points].sort((a, b) => b.n - a.n)) {
+      const [x, y] = project(W, p.lat, p.lon);
+      const c = svg('circle', { class: 'city', cx: x.toFixed(1), cy: y.toFixed(1), r: (2.2 + 9 * Math.sqrt(p.n / pmax)).toFixed(1) });
+      const name = [p.city, country(p.country)].filter(Boolean).join(', ');
+      c.addEventListener('pointermove', (e) => showTip(e.clientX, e.clientY, h('div', {}, h('b', {}, n(p.n)), ' visit' + (p.n === 1 ? '' : 's')), h('div', {}, flag(p.country) + name)));
+      c.addEventListener('pointerleave', hideTip);
+      if (p.city && p.country) c.addEventListener('click', () => { hideTip(); setFilter('city', p.city + ', ' + p.country); });
+      s.append(c);
+    }
+  }
+  const legend = mode === 'countries'
+    ? h('div', { class: 'map-legend' }, h('span', { class: 'muted' }, 'Visits'),
+      [0, ...breaks].map((b, i) => {
+        const hi = i < breaks.length ? breaks[i] : max;
+        const lo = i === 0 ? 1 : b + 1;
+        if (lo > hi && i) return null;
+        return h('span', { class: 'lg' }, h('i', { style: `background:var(--seq-${i + 1})` }), lo === hi ? n(lo) : `${n(lo)}–${n(hi)}`);
+      }))
+    : h('div', { class: 'map-legend muted' }, data.points.length ? `${n(data.points.length)} locations · dot size shows visits` : 'No location data for this period yet (only visits recorded from now on have coordinates)');
+  return [s, legend];
+}
+
+async function drawLiveMap(card, online) {
+  const W = worldMapCache || await loadWorld();
+  const s = svg('svg', { viewBox: `0 0 ${W.w} ${W.h}`, class: 'map live', role: 'img', 'aria-label': 'Map of visitors online now' });
+  for (const d of Object.values(W.countries)) s.append(svg('path', { d, fill: 'var(--map-empty)', class: 'country' }));
+  for (const v of online) {
+    if (v.lat == null || v.lon == null) continue;
+    const [x, y] = project(W, v.lat, v.lon);
+    const g = svg('g', { class: 'live-dot', transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
+    g.append(svg('circle', { class: 'pulse', r: 4 }), svg('circle', { class: 'core', r: 4 }));
+    g.addEventListener('pointermove', (e) => showTip(e.clientX, e.clientY, h('div', {}, h('b', {}, where(v))), h('div', {}, (v.exit_page || '') + ' · ' + v.browser)));
+    g.addEventListener('pointerleave', hideTip);
+    g.addEventListener('click', () => { hideTip(); openVisit(v.id); });
+    s.append(g);
+  }
+  card.replaceChildren(h('h3', {}, 'Online now'), h('div', { class: 'map-box' }, s));
+}
+
 // ------------------------------------------------------------------ report pages (Content / Links / Locations / Tech)
 async function viewReport(main, kinds) {
   let kind = kinds.includes(route().sub) ? route().sub : kinds[0];
   const card = h('div', { class: 'card' });
   const tabs = h('div', { class: 'subtabs' });
-  main.append(filtersRow(() => render()), tabs, card);
+  main.append(filtersRow(() => render()));
+  if (route().view === 'locations') { const m = h('div', { class: 'card map-card' }); main.append(m); mapPanel(m, {}); }
+  main.append(tabs, card);
   const load = async () => {
     tabs.replaceChildren(...kinds.map((k) => h('button', { class: k === kind ? 'on' : '', onclick: () => { kind = k; history.replaceState(null, '', '#/' + route().view + '/' + k); load(); } }, DIMS[k].title)));
     card.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
@@ -518,7 +624,8 @@ async function viewLive(main) {
   const big = h('span', { class: 'big' }, '–');
   const onlineList = h('tbody');
   const feed = h('ul', { class: 'feed' });
-  main.append(h('div', { class: 'live-head' }, big, h('span', { class: 'muted' }, 'visitors online now (active in the last 5 minutes) · updates every 5 seconds')),
+  const liveMap = h('div', { class: 'card map-card' });
+  main.append(h('div', { class: 'live-head' }, big, h('span', { class: 'muted' }, 'visitors online now (active in the last 5 minutes) · updates every 5 seconds')), liveMap,
     h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(380px,1fr))' },
       h('div', { class: 'card' }, h('h3', {}, 'Live activity'), feed),
       h('div', { class: 'card', style: 'overflow-x:auto' }, h('h3', {}, 'Who’s online'),
@@ -529,6 +636,7 @@ async function viewLive(main) {
   const tick = async () => {
     const d = await api('/api/live?' + new URLSearchParams({ site: state.site, since, ...(state.bots ? { bots: '1' } : {}) }));
     big.textContent = n(d.online.length);
+    drawLiveMap(liveMap, d.online).catch(() => {});
     onlineList.replaceChildren(...(d.online.length ? d.online.map((v) => h('tr', { class: 'click', onclick: () => openVisit(v.id) },
       h('td', {}, where(v), h('div', { class: 'small muted' }, v.browser + ' · ' + v.device)),
       h('td', { class: 'ellip' }, v.exit_page || '–', h('div', { class: 'small muted' }, v.ref_domain || 'Direct')),

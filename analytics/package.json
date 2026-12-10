@@ -9,6 +9,10 @@
     "deploy": "node build.mjs && wrangler deploy"
   },
   "devDependencies": {
+    "d3-geo": "^3.1.2",
+    "i18n-iso-countries": "^7.14.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
     "wrangler": "^3.114.17"
   }
 }
