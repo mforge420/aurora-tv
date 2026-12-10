@@ -545,7 +545,7 @@ async function handleAdmin(req, env, path, url) {
 
   if (path === '/api/sites' && req.method === 'GET') {
     // index lookups only: this is polled while the dashboard is open
-    const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips, s.first_tracked,
+    const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips, s.first_tracked, s.first_visit,
       (SELECT COUNT(*) FROM visits v WHERE v.site_id = s.id AND v.last > ? AND v.bot = 0) AS online,
       (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
     return json({ sites: results });

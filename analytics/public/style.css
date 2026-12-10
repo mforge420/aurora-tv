@@ -259,3 +259,5 @@ button.sstat { cursor: pointer; } button.sstat:hover { background: var(--surface
 .sdetails { margin: auto 14px 12px auto; padding-top: 8px; font-size: 12px; }
 .smap h3 { padding: 0 14px; font-size: 13px; font-weight: 400; } .smap .map-box { padding: 0 8px; }
 @media (max-width: 520px) { .simple-grid { grid-template-columns: 1fr; } }
+.compare-controls { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.compare-controls > select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }

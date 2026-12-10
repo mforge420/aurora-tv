@@ -62,7 +62,8 @@ const state = {
   range: JSON.parse(localStorage.getItem('vs_range') || '{"preset":"7d"}'),
   filter: null, // { f, v, label }
   metric: 'visitors',
-  compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | year | none
+  compare: localStorage.getItem('vs_compare') || 'prev', // prev | week | month | year | none
+  match: localStorage.getItem('vs_match') || 'weekday', // weekday | date
   bots: localStorage.getItem('vs_bots') === '1', // include suspected bots in reports
   mapMode: localStorage.getItem('vs_map') || 'countries', // countries | cities
 };
@@ -275,8 +276,7 @@ async function viewDashboard(main) {
         h('div', { class: 'label' }, lbl), h('div', { class: 'value' }, f(v)), delta ? h('div', { class: 'delta' }, delta) : null);
     });
     const compareRow = h('div', { class: 'compare-row' },
-      h('label', {}, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
-        compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+      compareControls(from, to, cmp, load),
       cmp ? h('span', { class: 'muted' }, d.compare.partial
         ? `${cmp.label} up to ${(to - from) <= DAY + 2 * 3600e3 ? clock(d.compare.cut) : 'the same time'} (${new Date(d.compare.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${(to - from) > DAY + 2 * 3600e3 ? ' – ' + new Date(d.compare.cut).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}), so the numbers are like for like`
         : `${cmp.label} (${cmp.range})`) : null,
@@ -382,8 +382,7 @@ async function viewSimple(main) {
     const head = h('div', { class: 'simple-head' },
       h('a', { class: 'live-now', href: '#/live' }, h('span', { class: 'dot' }), n(d.online) + ' current visitor' + (d.online === 1 ? '' : 's')),
       h('span', { class: 'spacer' }),
-      h('label', { class: 'muted' }, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
-        compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+      compareControls(from, to, cmp, load),
       h('button', { class: 'btn', onclick: (e) => { e.target.disabled = true; load().catch(() => {}).finally(() => { e.target.disabled = false; }); } }, 'Refresh'));
     const panels = SIMPLE_PANELS.map(([title, view, kinds]) => {
       const box = h('div', { class: 'spanel-body' });
@@ -498,28 +497,57 @@ function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel })
 
 // ------------------------------------------------------------------ comparison periods
 const isOneDay = (from, to) => to - from <= DAY + 2 * 3600e3; // DST days are 23-25 h
+// Comparison choices. "Match day of week" shifts by whole weeks so Mondays line up with Mondays
+// (previous period, 4 weeks for a month, 52 weeks for a year); "Match exact date" uses the same dates.
+const matchable = (key, from, to) => key === 'month' || key === 'year' || (key === 'prev' && !isOneDay(from, to));
+function compareWindow(key, from, to, match = state.match) {
+  const days = Math.max(1, Math.round((to - from) / DAY)), wk = match === 'weekday';
+  const shift = (k) => [addDays(from, -k), addDays(to, -k)];
+  const back = (f) => [from, to].map((t) => { const d = new Date(t); f(d); return d.getTime(); });
+  if (key === 'prev') return wk && !isOneDay(from, to) ? shift(Math.ceil(days / 7) * 7) : [addDays(from, -days), from];
+  if (key === 'week') return shift(7);
+  if (key === 'month') return wk ? shift(28) : back((d) => d.setMonth(d.getMonth() - 1));
+  return wk ? shift(364) : back((d) => d.setFullYear(d.getFullYear() - 1));
+}
 function compareOptions(from, to) {
-  if (isOneDay(from, to)) return [['prev', state.range.preset === 'today' ? 'Yesterday' : 'The day before'], ['week', 'Same day last week'], ['none', 'Nothing']];
-  return [['prev', 'Previous period'], ['week', '1 week earlier'], ['year', 'Same period last year'], ['none', 'Nothing']];
+  const one = isOneDay(from, to);
+  const first = currentSite()?.first_visit;
+  const yearOk = !first || first < compareWindow('year', from, to)[1]; // any data a year back?
+  return [
+    ['prev', one ? (state.range.preset === 'today' ? 'Yesterday' : 'The day before') : 'Previous period'],
+    ['week', one ? 'Same day last week' : '1 week earlier'],
+    ['month', one ? 'Same day last month' : '1 month earlier'],
+    ['year', (one ? 'Same day last year' : 'Year over year') + (yearOk ? '' : ' (no data yet)'), !yearOk],
+    ['none', 'Nothing'],
+  ];
 }
 function compareInfo(from, to) {
-  const opts = compareOptions(from, to).map(([k]) => k);
+  const opts = compareOptions(from, to).filter((o) => !o[2]).map(([k]) => k);
   const key = opts.includes(state.compare) ? state.compare : 'prev';
   if (key === 'none') return null;
   const oneDay = isOneDay(from, to);
   const days = Math.max(1, Math.round((to - from) / DAY));
-  let cf, ct;
-  if (key === 'prev') { cf = addDays(from, -days); ct = from; }
-  else if (key === 'week') { cf = addDays(from, -7); ct = addDays(to, -7); }
-  else { const a = new Date(from), b = new Date(to); a.setFullYear(a.getFullYear() - 1); b.setFullYear(b.getFullYear() - 1); cf = a.getTime(); ct = b.getTime(); }
-  const dayName = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const [cf, ct] = compareWindow(key, from, to);
+  const wk = matchable(key, from, to) && state.match === 'weekday';
+  const dayName = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: new Date(t).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
   const today = startOfDay(Date.now());
   const short = oneDay ? (cf === addDays(today, -1) ? 'Yesterday' : new Date(cf).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))
-    : key === 'prev' ? `Previous ${days} days` : key === 'week' ? '1 week earlier' : 'Last year';
+    : { prev: `Previous ${days} days`, week: '1 week earlier', month: '1 month earlier', year: 'Last year' }[key];
   const mainLabel = oneDay ? (from === today ? 'Today' : new Date(from).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })) : 'This period';
-  const long = oneDay ? (short === 'Yesterday' ? 'yesterday' : dayName(cf)) : key === 'prev' ? `the previous ${days} days` : key === 'week' ? 'one week earlier' : 'the same period last year';
+  const long = (oneDay ? (short === 'Yesterday' ? 'yesterday' : dayName(cf))
+    : { prev: `the previous ${days} days`, week: 'one week earlier', month: 'one month earlier', year: 'the same period last year' }[key]) + (wk ? ', matched by day of week' : '');
   const fmtD = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(t).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
   return { key, from: cf, to: ct, short, mainLabel, long, label: 'Compared with ' + long, range: oneDay ? fmtD(cf) : fmtD(cf) + ' – ' + fmtD(ct - 1) };
+}
+// "Compare with [choice] [match day of week | match exact date]", shared by every view
+function compareControls(from, to, cmp, onChange) {
+  const set = (k, v) => { state[k] = v; localStorage.setItem('vs_' + k, v); onChange(); };
+  return h('span', { class: 'compare-controls' }, h('label', {}, 'Compare with ',
+    h('select', { onchange: (e) => set('compare', e.target.value) },
+      compareOptions(from, to).map(([k, nm, off]) => h('option', { value: k, disabled: off, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+    cmp && matchable(cmp.key, from, to) ? h('select', { 'aria-label': 'How to line up the dates', onchange: (e) => set('match', e.target.value) },
+      h('option', { value: 'weekday', selected: state.match === 'weekday' }, 'Match day of week'),
+      h('option', { value: 'date', selected: state.match === 'date' }, 'Match exact date')) : null);
 }
 
 function niceStep(raw) {
@@ -647,8 +675,7 @@ async function viewReport(main, kinds) {
     const cmp = compareInfo(from, to);
     try {
       const d = await api('/api/list?' + qs({ kind, limit: 200, ...(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}) }));
-      cmpRow.replaceChildren(h('label', {}, 'Compare with ', h('select', { onchange: (e) => { state.compare = e.target.value; localStorage.setItem('vs_compare', state.compare); load(); } },
-          compareOptions(from, to).map(([k, nm]) => h('option', { value: k, selected: k === (cmp ? cmp.key : 'none') }, nm)))),
+      cmpRow.replaceChildren(compareControls(from, to, cmp, load),
         cmp && d.compare ? h('span', { class: 'muted' }, `Change is against ${cmp.long}` + (d.compare.partial ? (to - from <= DAY + 2 * 3600e3 ? ` up to ${clock(d.compare.cut)}` : ' up to the same time') : '') + ` (${cmp.range})`) : null);
       const bots = kind === 'bot_network';
       const total = bots ? d.rows.reduce((a, r) => a + r.n, 0) : d.total.visits;
