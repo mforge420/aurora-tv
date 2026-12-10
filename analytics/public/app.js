@@ -1012,12 +1012,13 @@ function clickyImporter(site, back) {
     const st = saved && saved.clickySite === cid.value.trim() ? saved : { clickySite: cid.value.trim(), first, next: first, kind: 'visitors', page: 1, visits: 0, actions: 0, empty: 0, since: since.value };
     st.since = since.value;
     const persist = () => localStorage.setItem(saveKey, JSON.stringify(st));
-    const show = (text) => status.replaceChildren(h('b', {}, n(st.visits) + ' visits'), ' and ', h('b', {}, n(st.actions) + ' actions'), ' imported. ', text);
+    // two lines: the running total, then what is happening now
+    const show = (text) => status.replaceChildren(h('div', {}, h('b', {}, n(st.visits) + ' visits'), ' and ', h('b', {}, n(st.actions) + ' actions'), ' imported so far'), h('div', { class: 'muted' }, text));
     try {
       while (running) {
         if (st.since && st.next < st.since) { show('Done: reached ' + st.since + '.'); localStorage.removeItem(saveKey); break; }
         if (st.empty >= 7) { show(`Done: Clicky has no visitor log before ${st.oldest || st.first}.`); localStorage.removeItem(saveKey); break; }
-        show(`Importing ${new Date(st.next + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${st.kind} page ${st.page}…`);
+        show(`Now importing ${new Date(st.next + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} (${st.kind === 'visitors' ? 'visits' : 'actions'}, page ${st.page})`);
         const r = await api('/api/import/clicky', { method: 'POST', body: JSON.stringify({ site: site.id, clickySite: st.clickySite, sitekey: key.value.trim(), date: st.next, kind: st.kind, page: st.page }) });
         if (st.kind === 'visitors') st.visits += r.count; else st.actions += r.count;
         if (r.more) st.page++;
@@ -1054,7 +1055,7 @@ function clickyImporter(site, back) {
         for (const kind of ['visitors', 'actions']) {
           if (kind === 'visitors' && day > startOfDay(z)) continue;
           for (let page = 1; running; page++) {
-            status.textContent = `Importing ${new Date(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${kind} page ${page}…`;
+            status.textContent = `Now importing ${new Date(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} (${kind === 'visitors' ? 'visits' : 'actions'}, page ${page})`;
             const r = await api('/api/import/clicky', { method: 'POST', body: JSON.stringify({ site: site.id, clickySite: cid.value.trim(), sitekey: key.value.trim(),
               date: isoDay(day), kind, page, after: a, before: z }) });
             if (kind === 'visitors') visits += r.count; else actions += r.count;
