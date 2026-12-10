@@ -261,3 +261,5 @@ button.sstat { cursor: pointer; } button.sstat:hover { background: var(--surface
 @media (max-width: 520px) { .simple-grid { grid-template-columns: 1fr; } }
 .compare-controls { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .compare-controls > select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.compare-dates { display: inline-flex; gap: 6px; align-items: center; }
+.compare-dates input { padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }

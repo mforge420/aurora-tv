@@ -530,8 +530,10 @@ function compareWindow(url, from, to, always) {
   const span = to - from;
   if (!always && !url.searchParams.get('cfrom')) return null;
   let cfrom = int(url.searchParams.get('cfrom'), from - span), cto = int(url.searchParams.get('cto'), from);
-  if (cto <= cfrom || cto - cfrom > 3 * span + 2 * HOUR) { cfrom = from - span; cto = from; }
-  const cut = Math.min(cto, cfrom + Math.max(0, Math.min(now(), to) - from));
+  if (cto <= cfrom || cto - cfrom > 367 * DAY) { cfrom = from - span; cto = from; }
+  // like for like: a same-length comparison stops at the same point in time; custom dates of another length count in full
+  const same = Math.abs((cto - cfrom) - span) < 2 * HOUR;
+  const cut = same ? Math.min(cto, cfrom + Math.max(0, Math.min(now(), to) - from)) : cto;
   return { from: cfrom, to: cto, cut, partial: cut < cto };
 }
 // adds p = the same row's count in the comparison period
