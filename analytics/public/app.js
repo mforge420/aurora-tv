@@ -67,6 +67,8 @@ const state = {
   mapMode: localStorage.getItem('vs_map') || 'countries', // countries | cities
 };
 let timers = [];
+let lastActive = Date.now();
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true, capture: true });
 const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
 
 const DAY = 86400e3;
@@ -159,10 +161,9 @@ function render() {
     h('nav', { class: 'tabs' }, Object.entries(VIEWS).map(([k, [name]]) => h('a', { href: '#/' + k, class: k === view ? 'on' : '' }, name))));
   const main = h('main');
   $app.replaceChildren(header, main);
-  // refresh the online counter every 30 s
-  const refreshOnline = async () => { try { await loadSites(); online.querySelector('b').textContent = n(currentSite()?.online); } catch {} };
-  refreshOnline();
-  timers.push(setInterval(refreshOnline, 30e3));
+  // refresh the online counter every minute while the tab is visible
+  const refreshOnline = async () => { if (document.visibilityState !== 'visible') return; try { await loadSites(); online.querySelector('b').textContent = n(currentSite()?.online); } catch {} };
+  timers.push(setInterval(refreshOnline, 60e3));
   VIEWS[view][1](main);
 }
 
@@ -237,6 +238,7 @@ function rankedList(kind, rows, { total, full = false } = {}) {
 async function viewDashboard(main) {
   const body = h('div', {}, h('p', { class: 'loading' }, 'Loading…'));
   main.append(filtersRow(() => render()), body);
+  let loadedAt = 0;
   const load = async () => {
     const [from, to] = rangeBounds();
     const cmp = compareInfo(from, to);
@@ -269,7 +271,11 @@ async function viewDashboard(main) {
         ? `${cmp.label} up to ${(to - from) <= DAY + 2 * 3600e3 ? clock(d.compare.cut) : 'the same time'} (${new Date(d.compare.from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${(to - from) > DAY + 2 * 3600e3 ? ' – ' + new Date(d.compare.cut).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}), so the numbers are like for like`
         : `${cmp.label} (${cmp.range})`) : null,
       !state.bots && d.bots ? h('span', { class: 'muted' }, '· ', n(d.bots), ' suspected bot visit' + (d.bots === 1 ? '' : 's') + ' hidden (',
-        h('a', { href: '#/tech/bot_network' }, 'see which'), ')') : null);
+        h('a', { href: '#/tech/bot_network' }, 'see which'), ')') : null,
+      h('span', { class: 'spacer' }),
+      h('span', { class: 'muted updated' }, 'Updated ' + clock(d.now)),
+      h('button', { class: 'btn', title: 'Load the latest numbers', onclick: (e) => { e.target.disabled = true; load().catch(() => {}).finally(() => { e.target.disabled = false; }); } }, 'Refresh'));
+    loadedAt = Date.now();
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
       const metricName = { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' };
@@ -307,7 +313,12 @@ async function viewDashboard(main) {
     mapPanel(mapCard, { side: rankedList('country', L.country, { total: s.visits }), more: '#/locations/country' });
   };
   await load().catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
-  timers.push(setInterval(() => { if (document.visibilityState === 'visible') load().catch(() => {}); }, 60e3));
+  // Each refresh costs database reads, so it only refreshes on its own when the range includes now,
+  // the tab is visible and someone used the page in the last 15 minutes. The Refresh button does it any time.
+  timers.push(setInterval(() => {
+    const [, to] = rangeBounds();
+    if (document.visibilityState === 'visible' && to > Date.now() && Date.now() - lastActive < 15 * 60e3 && Date.now() - loadedAt >= 5 * 60e3) load().catch(() => {});
+  }, 60e3));
 }
 
 function fillSeries(rows, bucket, from, to, untilNow = false) {

@@ -43,7 +43,8 @@
   function schedule() {
     clearTimeout(timer);
     var s = elapsed(); if (s >= 1800) return;
-    var next = s < 15 ? 15 : s < 30 ? 30 : s < 60 ? 60 : (Math.floor(s / 60) + 1) * 60;
+    // few updates keep database writes low; the final time is sent when the page is hidden or left
+    var next = s < 20 ? 20 : s < 60 ? 60 : (Math.floor(s / 240) + 1) * 240;
     timer = setTimeout(function () { if (document.visibilityState === 'visible') { ping(); schedule(); } }, (next - s) * 1000);
   }
   function pageview() {

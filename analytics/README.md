@@ -36,6 +36,20 @@ Optional:
 
 Data older than ~13 months is deleted by a daily cron.
 
+### Staying inside the free plan
+
+Cloudflare's free plan allows 5 million D1 row reads and 100,000 row writes a day, shared by every Worker on the account.
+To stay well inside that:
+
+- Every finished day is summarised once into the `daily` table (an hourly cron, and on demand when a report needs a day).
+  Reports read whole days from there and count only the rest, normally today, from raw visits. Drill-down filters
+  ("only visits with …") still count raw visits.
+- Over several days, *Visitors* is the sum of each day's unique visitors, so someone who came on two days counts twice.
+- The dashboard does not poll. It refreshes itself every 5 minutes only while the range includes today, the tab is visible
+  and someone used the page in the last 15 minutes. The Refresh button reloads it at any time.
+- The tracker sends time-on-page updates at 20 s, 1 minute and then every 4 minutes, plus a final one when the page is left.
+- Each report request logs `rows read: N` in the Worker's logs.
+
 ## Import history from Clicky
 
 *Sites → Import from Clicky…* copies Clicky's visitor and action logs (every visit with its location, referrer, search terms, browser, and each page viewed) into Visitor Stats, newest day first, ending the day before Visitor Stats started tracking the site. You need the Clicky site ID and sitekey (Clicky → site *Preferences*). The sitekey goes from your browser to your Worker to Clicky and isn't stored.

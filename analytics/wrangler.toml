@@ -10,9 +10,9 @@ binding = "DB"
 database_name = "visitor-stats"
 database_id = "c5fffd53-1656-4ea9-802d-9d95dba335be"
 
-# Daily clean-up of data older than ~13 months
+# Hourly: summarise finished days (and, at 03:17 UTC, clean up data older than ~13 months)
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 * * * *"]
 
 # Secret (set with `wrangler secret put SETUP_KEY`): one-time key that lets the owner
 # create the admin password on first visit.

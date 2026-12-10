@@ -40,18 +40,27 @@ const int = (v, def = 0) => { const n = parseInt(v, 10); return Number.isFinite(
 
 // ------------------------------------------------------------------ schema
 let schemaReady = null;
+const dupOk = (e) => { if (!/duplicate column/i.test(String(e.message || e))) throw e; };
+async function addColumn(env, table, def) {
+  try { await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${def}`).run(); return true; } catch (e) { dupOk(e); return false; }
+}
 function ensureSchema(env) {
   if (!schemaReady) schemaReady = (async () => {
     await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
-    // v2: suspected-bot flag. Adding the column fails harmlessly once it exists.
-    try {
-      await env.DB.prepare('ALTER TABLE visits ADD COLUMN bot INTEGER NOT NULL DEFAULT 0').run();
+    await addColumn(env, 'visits', 'bot INTEGER NOT NULL DEFAULT 0'); // v2: suspected-bot flag
+    for (const col of ['lat', 'lon']) await addColumn(env, 'visits', `${col} REAL`); // v3: map coordinates
+    // v4: daily summaries. first_visit / first_tracked are kept on the site so nothing has to scan visits for them.
+    await addColumn(env, 'sites', 'tz INTEGER');
+    await addColumn(env, 'sites', 'first_visit INTEGER');
+    if (await addColumn(env, 'sites', 'first_tracked INTEGER')) {
+      await env.DB.prepare(`UPDATE sites SET first_visit = (SELECT MIN(start) FROM visits v WHERE v.site_id = sites.id),
+        first_tracked = (SELECT MIN(start) FROM visits v WHERE v.site_id = sites.id AND v.id NOT GLOB '*:ck_*')`).run();
+    }
+    // re-flag stored visits whenever the list of hosting networks changes
+    const ver = await env.DB.prepare("SELECT v FROM meta WHERE k = 'bot_networks'").first();
+    if (ver?.v !== BOT_VERSION) {
       await markBotVisits(env);
-    } catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
-    // v3: visitor coordinates for the map (rounded to ~1 km)
-    for (const col of ['lat', 'lon']) {
-      try { await env.DB.prepare(`ALTER TABLE visits ADD COLUMN ${col} REAL`).run(); }
-      catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
+      await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('bot_networks', ?)").bind(BOT_VERSION).run();
     }
   })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
@@ -72,8 +81,15 @@ const BOT_NETWORKS = ['amazon', 'google llc', 'google cloud', 'microsoft', 'azur
 const coord = (v, max) => { const x = parseFloat(v); return Number.isFinite(x) && Math.abs(x) <= max && x !== 0 ? Math.round(x * 100) / 100 : null; };
 const isBotNetwork = (org) => { const o = String(org || '').toLowerCase(); return !!o && BOT_NETWORKS.some((t) => o.includes(t)); };
 const BOT_SQL = '(' + BOT_NETWORKS.map((t) => `instr(lower(org), '${t.replace(/'/g, "''")}') > 0`).join(' OR ') + ')';
-// flags older visits (recorded before the flag existed, or imported); runs on upgrade and daily
-const markBotVisits = (env) => env.DB.prepare(`UPDATE visits SET bot = 1 WHERE bot = 0 AND org IS NOT NULL AND ${BOT_SQL}`).run();
+const BOT_VERSION = String(BOT_NETWORKS.join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
+// flags stored visits (recorded before the flag existed, imported, or before a network joined the list);
+// the days they belong to are summarised again
+async function markBotVisits(env) {
+  const { results } = await env.DB.prepare(`UPDATE visits SET bot = 1 WHERE bot = 0 AND org IS NOT NULL AND ${BOT_SQL} RETURNING site_id, start`).all();
+  const bySite = new Map();
+  for (const r of results || []) { const x = bySite.get(r.site_id) || [Infinity, -Infinity]; bySite.set(r.site_id, [Math.min(x[0], r.start), Math.max(x[1], r.start)]); }
+  for (const [site, [a, z]] of bySite) await invalidate(env, site, a, z);
+}
 
 // ------------------------------------------------------------------ admin auth
 const COOKIE = 'vs_s';
@@ -175,7 +191,7 @@ const siteCache = new Map(); // site id -> { site, at }
 async function getSite(env, id) {
   const c = siteCache.get(id);
   if (c && now() - c.at < MIN) return c.site;
-  const site = await env.DB.prepare('SELECT id, domain, ignore_ips FROM sites WHERE id = ?').bind(id).first();
+  const site = await env.DB.prepare('SELECT id, domain, ignore_ips, first_tracked FROM sites WHERE id = ?').bind(id).first();
   siteCache.set(id, { site, at: now() });
   return site;
 }
@@ -214,6 +230,10 @@ async function collect(req, env) {
   if (!type || !hid) return done();
   const target = type === 'pv' ? pathOf(pageUrl) : str(d.x, 500);
   const stmts = [];
+  if (site.first_tracked == null) { // first tracked visit of this site
+    site.first_tracked = t;
+    stmts.push(env.DB.prepare('UPDATE sites SET first_tracked = COALESCE(first_tracked, ?1), first_visit = MIN(COALESCE(first_visit, ?1), ?1) WHERE id = ?2').bind(t, siteId));
+  }
   if (type === 'pv' || !(await env.DB.prepare('SELECT 1 FROM visits WHERE id = ?').bind(visitId).first())) {
     // INSERT OR IGNORE: only the first hit of a visit creates it (safe if two arrive at once)
     const cf = req.cf || {};
@@ -269,36 +289,215 @@ function range(url) {
   const tz = Math.max(-14 * HOUR, Math.min(14 * HOUR, int(url.searchParams.get('tz'), 0))); // ms east of UTC
   return { from, to: Math.max(to, from + 1), tz };
 }
-// optional drill-down filter (?f=country&v=US) on visits
-// Suspected bots are left out unless ?bots=1 (or the filter is on a bot network itself).
-function visitFilter(url, withBots = false) {
+// optional drill-down filter (?f=country&v=US) on visits. Suspected bots are left out unless ?bots=1.
+function visitFilter(url) {
   const f = url.searchParams.get('f'), v = url.searchParams.get('v');
-  const base = withBots || url.searchParams.get('bots') === '1' || f === 'bot_network' ? '' : ' AND bot = 0';
-  if (!f || v == null) return { sql: base, args: [] };
-  if (VISIT_DIMS[f]) return { sql: base + ` AND ${VISIT_DIMS[f]} = ?`, args: [v] };
-  if (f === 'vid') return { sql: base + ' AND vid = ?', args: [v] };
-  if (HIT_DIMS[f]) return { sql: base + ` AND id IN (SELECT visit_id FROM hits WHERE site_id = visits.site_id AND type = ? AND ${HIT_DIMS[f][1]} = ?)`, args: [HIT_DIMS[f][0], v] };
-  return { sql: base, args: [] };
+  const bots = url.searchParams.get('bots') === '1' || f === 'bot_network' ? 1 : 0;
+  if (!f || v == null) return { sql: '', args: [], bots };
+  if (VISIT_DIMS[f]) return { sql: ` AND ${VISIT_DIMS[f]} = ?`, args: [v], bots, on: true };
+  if (f === 'vid') return { sql: ' AND vid = ?', args: [v], bots, on: true };
+  if (HIT_DIMS[f]) return { sql: ` AND id IN (SELECT visit_id FROM hits WHERE site_id = visits.site_id AND type = ? AND ${HIT_DIMS[f][1]} = ?)`, args: [HIT_DIMS[f][0], v], bots, on: true };
+  return { sql: '', args: [], bots };
 }
 
-function listStmt(env, kind, siteId, from, to, limit, flt = { sql: '', args: [] }) {
-  if (VISIT_DIMS[kind]) {
-    const e = VISIT_DIMS[kind];
-    return env.DB.prepare(`SELECT ${e} AS k, COUNT(*) AS n, ROUND(AVG(last - start)) AS t, SUM(actions <= 1) AS b FROM visits
-      WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} AND ${e} IS NOT NULL AND ${e} <> '' GROUP BY k ORDER BY n DESC LIMIT ?`)
-      .bind(siteId, from, to, ...flt.args, limit);
+// ------------------------------------------------------------------ daily summaries
+// Recounting raw visits for every report is what used up D1's free daily read allowance. Each
+// finished day is summarised once (in the site's time zone) into `daily`; reports read whole days
+// from there and only count the rest (normally today) from raw visits.
+const ROLL_VISIT = Object.keys(VISIT_DIMS).filter((k) => k !== 'ip');
+const ALL_DIMS = ['_total', '_pt', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
+const DIMS_IN = ALL_DIMS.map((d) => `'${d}'`).join(', ');
+const SETTLE = 2 * HOUR; // a day is summarised once its last visits can no longer change
+const dayOf = (ms, tz) => Math.floor((ms + tz) / DAY);
+const dayStart = (d, tz) => d * DAY - tz;
+const COLS = 'site_id, dim, day, bot, k, n, u, t, c, b, a, r, x';
+
+function rollStmts(env, siteId, d, tz) {
+  const s = dayStart(d, tz), e = s + DAY;
+  const P = (sql) => env.DB.prepare(sql).bind(siteId, d, s, e);
+  const V = 'FROM visits WHERE site_id = ?1 AND start >= ?3 AND start < ?4';
+  return [
+    env.DB.prepare(`DELETE FROM daily WHERE site_id = ? AND dim IN (${DIMS_IN}) AND day = ?`).bind(siteId, d),
+    P(`INSERT INTO daily (${COLS}) SELECT ?1, '_total', ?2, bot, '', COUNT(*), COUNT(DISTINCT vid), SUM(last - start), 0,
+      SUM(actions <= 1), SUM(actions), SUM(visit_no > 1), NULL ${V} GROUP BY bot`),
+    P(`INSERT INTO daily (${COLS}) SELECT ?1, '_pt', ?2, bot, ROUND(lat, 1) || ',' || ROUND(lon, 1) AS pk, COUNT(*), 0, 0, 0, 0, 0, 0,
+      COALESCE(MAX(city), '') || '|' || COALESCE(MAX(country), '') ${V} AND lat IS NOT NULL GROUP BY bot, pk`),
+    ...ROLL_VISIT.map((dim) => P(`INSERT INTO daily (${COLS}) SELECT ?1, '${dim}', ?2, bot, ${VISIT_DIMS[dim]} AS dk, COUNT(*), COUNT(DISTINCT vid),
+      SUM(last - start), 0, SUM(actions <= 1), SUM(actions), 0, NULL ${V} AND dk IS NOT NULL AND dk <> '' GROUP BY bot, dk`)),
+    ...Object.entries(HIT_DIMS).map(([dim, [type, col]]) => P(`INSERT INTO daily (${COLS}) SELECT ?1, '${dim}', ?2, COALESCE(v.bot, 0) AS vb,
+      h.${col} AS dk, COUNT(*), COUNT(DISTINCT h.visit_id), SUM(h.duration), SUM(h.duration > 0), 0, 0, 0, NULL
+      FROM hits h LEFT JOIN visits v ON v.id = h.visit_id WHERE h.site_id = ?1 AND h.ts >= ?3 AND h.ts < ?4 AND h.type = '${type}'
+      AND h.${col} IS NOT NULL AND h.${col} <> '' GROUP BY vb, dk`)),
+    env.DB.prepare('INSERT OR REPLACE INTO daily_state (site_id, day, rolled) VALUES (?, ?, ?)').bind(siteId, d, now()),
+  ];
+}
+const rollDay = (env, siteId, d, tz) => env.DB.batch(rollStmts(env, siteId, d, tz));
+
+// data for [a, z] changed (import, re-flagged bots): those days are summarised again later
+async function invalidate(env, siteId, a, z) {
+  const site = await env.DB.prepare('SELECT tz FROM sites WHERE id = ?').bind(siteId).first();
+  if (site?.tz == null) return;
+  const d0 = dayOf(a, site.tz) - 1, d1 = dayOf(z, site.tz) + 1; // visits can straddle midnight
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM daily_state WHERE site_id = ? AND day BETWEEN ? AND ?').bind(siteId, d0, d1),
+    env.DB.prepare(`DELETE FROM daily WHERE site_id = ? AND dim IN (${DIMS_IN}) AND day BETWEEN ? AND ?`).bind(siteId, d0, d1),
+  ]);
+}
+
+// days not summarised yet, newest first, from the site's first visit until the last settled day
+async function pendingDays(env, site, lo, hi) {
+  if (site.tz == null || site.first_visit == null) return [];
+  lo = Math.max(lo, dayOf(site.first_visit, site.tz));
+  hi = Math.min(hi, dayOf(now() - SETTLE, site.tz) - 1);
+  if (hi < lo) return [];
+  const { results } = await env.DB.prepare('SELECT day FROM daily_state WHERE site_id = ? AND day BETWEEN ? AND ?').bind(site.id, lo, hi).all();
+  const done = new Set(results.map((r) => r.day));
+  const out = [];
+  for (let d = hi; d >= lo; d--) if (!done.has(d)) out.push(d);
+  return out;
+}
+
+// Splits [from, to) into summarised whole days and raw intervals. Summarises up to `budget` missing days on the way.
+async function plan(env, site, from, to, flt, budget = 3) {
+  if (site.first_visit == null) return { days: null, raw: [] }; // no data at all
+  // nothing exists before the first visit's day
+  from = Math.max(from, site.tz == null ? site.first_visit - DAY : dayStart(dayOf(site.first_visit, site.tz), site.tz));
+  if (to <= from) return { days: null, raw: [] };
+  if (flt.on || site.tz == null) return { days: null, raw: [[from, to]] }; // drill-downs count raw visits
+  const tz = site.tz;
+  const lo = Math.ceil((from + tz) / DAY), hi = Math.floor((to + tz) / DAY) - 1; // whole days inside the range
+  if (hi < lo) return { days: null, raw: [[from, to]] };
+  const pending = await pendingDays(env, site, lo, hi);
+  const missing = new Set(pending);
+  for (const d of pending.slice(0, budget)) {
+    try { await rollDay(env, site.id, d, tz); missing.delete(d); } catch (e) { console.error('roll failed', d, e); break; }
   }
-  const [type, col] = HIT_DIMS[kind];
-  const fsql = flt.sql ? ` AND visit_id IN (SELECT id FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql})` : '';
-  const fargs = flt.sql ? [siteId, from - DAY, to, ...flt.args] : [];
-  return env.DB.prepare(`SELECT ${col} AS k, COUNT(*) AS n, COUNT(DISTINCT visit_id) AS u, ROUND(AVG(NULLIF(duration, 0))) AS t FROM hits
-    WHERE site_id = ? AND ts >= ? AND ts < ? AND type = ?${fsql} AND ${col} IS NOT NULL AND ${col} <> '' GROUP BY k ORDER BY n DESC LIMIT ?`)
-    .bind(siteId, from, to, type, ...fargs, limit);
+  const settled = dayOf(now() - SETTLE, tz) - 1;
+  const firstDay = dayOf(site.first_visit, tz);
+  const isRolled = (d) => d < firstDay || (d <= settled && !missing.has(d)); // days before any data count as empty summaries
+  const raw = [];
+  const add = (a, z) => { if (z <= a) return; const l = raw[raw.length - 1]; if (l && l[1] === a) l[1] = z; else raw.push([a, z]); };
+  add(from, dayStart(lo, tz));
+  for (let d = lo; d <= hi; d++) if (!isRolled(d)) add(dayStart(d, tz), dayStart(d + 1, tz));
+  add(dayStart(hi + 1, tz), to);
+  const anyRolled = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).some((d) => d >= firstDay && isRolled(d));
+  return { days: anyRolled ? [Math.max(lo, firstDay), hi] : null, raw };
+}
+// SQL for "col is inside the raw interval [a, z)"; each interval gets its own statement so the index range stays tight
+const within = (col, [a, z]) => ({ sql: `${col} >= ? AND ${col} < ?`, args: [a, z] });
+
+// Each report is built from up to two statements (summaries + raw) that run in one batch, then merged.
+function sumRows(rows, keep) { // merges rows by k, adding the counters
+  const m = new Map();
+  for (const r of rows) {
+    const o = m.get(r.k);
+    if (!o) { m.set(r.k, { ...r }); continue; }
+    for (const f of ['n', 'u', 't', 'c', 'b', 'a', 'r']) o[f] = (o[f] || 0) + (r[f] || 0);
+    if (!o.x && r.x) o.x = r.x;
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n).slice(0, keep);
+}
+const dailyStmt = (env, site, p, dim, bots, limit) => env.DB.prepare(`SELECT k, SUM(n) AS n, SUM(u) AS u, SUM(t) AS t, SUM(c) AS c, SUM(b) AS b,
+  SUM(a) AS a, SUM(r) AS r, MAX(x) AS x FROM daily WHERE site_id = ? AND dim = ? AND day BETWEEN ? AND ? AND bot <= ? GROUP BY k ORDER BY n DESC LIMIT ?`)
+  .bind(site.id, dim, p.days[0], p.days[1], bots, limit);
+
+function listQuery(env, site, p, kind, limit, flt) {
+  const merging = (p.days ? 1 : 0) + p.raw.length > 1;
+  const cap = merging ? Math.max(limit * 5, 500) : limit;
+  const stmts = [];
+  if (p.days) stmts.push(dailyStmt(env, site, p, kind, flt.bots, cap));
+  for (const iv of p.raw) {
+    if (VISIT_DIMS[kind]) {
+      const e = VISIT_DIMS[kind], w = within('start', iv);
+      stmts.push(env.DB.prepare(`SELECT ${e} AS k, COUNT(*) AS n, COUNT(DISTINCT vid) AS u, SUM(last - start) AS t, SUM(actions <= 1) AS b,
+        SUM(actions) AS a FROM visits WHERE site_id = ? AND ${w.sql} AND bot <= ?${flt.sql} AND ${e} IS NOT NULL AND ${e} <> '' GROUP BY k ORDER BY n DESC LIMIT ?`)
+        .bind(site.id, ...w.args, flt.bots, ...flt.args, cap));
+    } else {
+      const [type, col] = HIT_DIMS[kind], w = within('h.ts', iv);
+      const f = flt.on ? { sql: ` AND h.visit_id IN (SELECT id FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql})`,
+        args: [site.id, iv[0] - DAY, iv[1], ...flt.args] } : { sql: '', args: [] };
+      stmts.push(env.DB.prepare(`SELECT h.${col} AS k, COUNT(*) AS n, COUNT(DISTINCT h.visit_id) AS u, SUM(h.duration) AS t, SUM(h.duration > 0) AS c
+        FROM hits h LEFT JOIN visits v ON v.id = h.visit_id WHERE h.site_id = ? AND ${w.sql} AND h.type = ? AND COALESCE(v.bot, 0) <= ?${f.sql}
+        AND h.${col} IS NOT NULL AND h.${col} <> '' GROUP BY k ORDER BY n DESC LIMIT ?`).bind(site.id, ...w.args, type, flt.bots, ...f.args, cap));
+    }
+  }
+  const hit = !!HIT_DIMS[kind];
+  return { stmts, merge: (res) => sumRows(res.flatMap((r) => r.results), limit).map((r) => hit
+    ? { k: r.k, n: r.n, u: r.u, t: r.c ? Math.round(r.t / r.c) : null }
+    : { k: r.k, n: r.n, t: r.n ? Math.round(r.t / r.n) : 0, b: r.b }) };
 }
 
-const summaryStmt = (env, siteId, from, to, flt) => env.DB.prepare(`SELECT COUNT(*) AS visits, COUNT(DISTINCT vid) AS visitors,
-  COALESCE(SUM(actions), 0) AS actions, COALESCE(ROUND(AVG(last - start)), 0) AS avg_time, COALESCE(SUM(actions <= 1), 0) AS bounces,
-  COALESCE(SUM(visit_no > 1), 0) AS returners FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql}`).bind(siteId, from, to, ...flt.args);
+function summaryQuery(env, site, p, flt) {
+  const stmts = [];
+  if (p.days) stmts.push(env.DB.prepare(`SELECT bot, SUM(n) AS n, SUM(u) AS u, SUM(t) AS t, SUM(b) AS b, SUM(a) AS a, SUM(r) AS r FROM daily
+    WHERE site_id = ? AND dim = '_total' AND day BETWEEN ? AND ? GROUP BY bot`).bind(site.id, p.days[0], p.days[1]));
+  for (const iv of p.raw) {
+    const w = within('start', iv);
+    stmts.push(env.DB.prepare(`SELECT bot, COUNT(*) AS n, COUNT(DISTINCT vid) AS u, SUM(last - start) AS t, SUM(actions <= 1) AS b,
+      SUM(actions) AS a, SUM(visit_no > 1) AS r FROM visits WHERE site_id = ? AND ${w.sql}${flt.sql} GROUP BY bot`).bind(site.id, ...w.args, ...flt.args));
+  }
+  return { stmts, merge: (res) => {
+    const s = { n: 0, u: 0, t: 0, b: 0, a: 0, r: 0 }; let bots = 0;
+    for (const row of res.flatMap((r) => r.results)) {
+      if (row.bot) bots += row.n;
+      if (row.bot > flt.bots) continue;
+      for (const f in s) s[f] += row[f] || 0;
+    }
+    return { visits: s.n, visitors: s.u, actions: s.a, avg_time: s.n ? Math.round(s.t / s.n) : 0, bounces: s.b, returners: s.r, bots };
+  } };
+}
+
+// visitors per hour or per day; bucket number = floor((time + viewer's tz) / bucket)
+function seriesQuery(env, site, p, flt, bucket, tz) {
+  const stmts = [];
+  const useDays = bucket === DAY && p.days;
+  if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS visits, SUM(u) AS visitors, SUM(a) AS actions FROM daily
+    WHERE site_id = ? AND dim = '_total' AND day BETWEEN ? AND ? AND bot <= ? GROUP BY day`).bind(site.id, p.days[0], p.days[1], flt.bots));
+  const raw = useDays ? p.raw : p.span;
+  for (const iv of raw) {
+    const w = within('start', iv);
+    stmts.push(env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions
+      FROM visits WHERE site_id = ? AND ${w.sql} AND bot <= ?${flt.sql} GROUP BY b`).bind(tz, bucket, site.id, ...w.args, flt.bots, ...flt.args));
+  }
+  return { stmts, merge: (res) => {
+    const m = new Map();
+    const add = (b, r) => { const o = m.get(b) || { b, visitors: 0, visits: 0, actions: 0 }; o.visitors += r.visitors; o.visits += r.visits; o.actions += r.actions; m.set(b, o); };
+    res.forEach((r, i) => r.results.forEach((row) => (useDays && i === 0 ? add(Math.floor((dayStart(row.day, site.tz) + tz) / DAY), row) : add(row.b, row))));
+    return [...m.values()].sort((a, b) => a.b - b.b);
+  } };
+}
+
+function pointsQuery(env, site, p, flt) {
+  const stmts = [];
+  if (p.days) stmts.push(dailyStmt(env, site, p, '_pt', flt.bots, 3000));
+  for (const iv of p.raw) {
+    const w = within('start', iv);
+    stmts.push(env.DB.prepare(`SELECT ROUND(lat, 1) || ',' || ROUND(lon, 1) AS k, COUNT(*) AS n, COALESCE(MAX(city), '') || '|' || COALESCE(MAX(country), '') AS x
+      FROM visits WHERE site_id = ? AND ${w.sql} AND bot <= ?${flt.sql} AND lat IS NOT NULL GROUP BY k ORDER BY n DESC LIMIT 3000`).bind(site.id, ...w.args, flt.bots, ...flt.args));
+  }
+  return { stmts, merge: (res) => sumRows(res.flatMap((r) => r.results), 1500).map((r) => {
+    const [lat, lon] = r.k.split(',').map(Number), [city, country] = (r.x || '|').split('|');
+    return { lat, lon, n: r.n, city: city || null, country: country || null };
+  }) };
+}
+
+// runs several queries in one D1 batch
+async function runQueries(env, queries) {
+  const all = queries.flatMap((q) => q.stmts);
+  const res = all.length ? await env.DB.batch(all) : [];
+  console.log('rows read:', res.reduce((n, r) => n + (r.meta?.rows_read || 0), 0));
+  let i = 0;
+  return queries.map((q) => { const part = res.slice(i, i += q.stmts.length); return q.merge(part); });
+}
+
+async function loadSite(env, siteId, tz) {
+  const site = await env.DB.prepare('SELECT id, tz, first_visit FROM sites WHERE id = ?').bind(siteId).first();
+  if (site && site.tz == null) { // the owner's time zone decides where summarised days start
+    site.tz = tz;
+    await env.DB.prepare('UPDATE sites SET tz = ? WHERE id = ? AND tz IS NULL').bind(tz, siteId).run();
+  }
+  return site;
+}
 
 const DASH_LISTS = ['pages', 'ref_domain', 'search', 'country', 'browser', 'os', 'device', 'landing', 'outbound', 'downloads', 'events', 'utm_campaign'];
 
@@ -307,10 +506,10 @@ async function handleAdmin(req, env, path, url) {
   const q = (k) => url.searchParams.get(k);
 
   if (path === '/api/sites' && req.method === 'GET') {
-    const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips,
+    // index lookups only: this is polled while the dashboard is open
+    const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.domain, s.created, s.ignore_ips, s.first_tracked,
       (SELECT COUNT(*) FROM visits v WHERE v.site_id = s.id AND v.last > ? AND v.bot = 0) AS online,
-      (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit,
-      (SELECT MIN(start) FROM visits v WHERE v.site_id = s.id AND v.id NOT GLOB '*:ck_*') AS first_tracked FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
+      (SELECT MAX(start) FROM visits v WHERE v.site_id = s.id) AS last_visit FROM sites s ORDER BY s.name`).bind(now() - ONLINE_WINDOW).all();
     return json({ sites: results });
   }
   if (path === '/api/sites' && req.method === 'POST') {
@@ -336,6 +535,8 @@ async function handleAdmin(req, env, path, url) {
       await env.DB.batch([
         env.DB.prepare('DELETE FROM hits WHERE site_id = ?').bind(id),
         env.DB.prepare('DELETE FROM visits WHERE site_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM daily WHERE site_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM daily_state WHERE site_id = ?').bind(id),
         env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id),
       ]);
       return json({ ok: true });
@@ -348,6 +549,9 @@ async function handleAdmin(req, env, path, url) {
   if (!siteId) return err(400, 'site is required');
   const { from, to, tz } = range(url);
   const flt = visitFilter(url);
+  const needsSite = ['/api/dashboard', '/api/map', '/api/list'].includes(path);
+  const site = needsSite && await loadSite(env, siteId, tz);
+  if (needsSite && !site) return err(404, 'Unknown site');
 
   if (path === '/api/dashboard') {
     const span = to - from;
@@ -358,44 +562,37 @@ async function handleAdmin(req, env, path, url) {
     if (cto <= cfrom || cto - cfrom > 3 * span + 2 * HOUR) { cfrom = from - span; cto = from; }
     const elapsed = Math.max(0, Math.min(now(), to) - from);
     const cut = Math.min(cto, cfrom + elapsed);
-    const seriesStmt = (a, z) => env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions
-        FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} GROUP BY b ORDER BY b`).bind(tz, bucket, siteId, a, z, ...flt.args);
-    const stmts = [
-      summaryStmt(env, siteId, from, to, flt),
-      summaryStmt(env, siteId, cfrom, cut, flt), // comparison, up to the same time
-      seriesStmt(from, to),
-      env.DB.prepare(`SELECT (SELECT COUNT(*) FROM visits WHERE site_id = ?1 AND last > ?2${flt.sql.includes('bot = 0') ? ' AND bot = 0' : ''}) AS n,
-        (SELECT COUNT(*) FROM visits WHERE site_id = ?1 AND start >= ?3 AND start < ?4 AND bot = 1) AS bots`).bind(siteId, now() - ONLINE_WINDOW, from, to),
-      seriesStmt(cfrom, cto), // whole comparison window, drawn behind the current line
-      ...DASH_LISTS.map((k) => listStmt(env, k, siteId, from, to, 10, flt)),
-    ];
-    const r = await env.DB.batch(stmts);
-    const lists = Object.fromEntries(DASH_LISTS.map((k, i) => [k, r[5 + i].results]));
-    return json({ summary: r[0].results[0], previous: r[1].results[0], series: r[2].results, cseries: r[4].results, bucket,
-      compare: { from: cfrom, to: cto, cut, partial: cut < cto }, online: r[3].results[0].n, bots: r[3].results[0].bots, lists, now: now() });
+    const p = await plan(env, site, from, to, flt);
+    const pc = await plan(env, site, cfrom, cut, flt, 1);
+    const pcs = await plan(env, site, cfrom, cto, flt, 0);
+    p.span = [[from, to]]; pcs.span = [[cfrom, cto]];
+    const lists = DASH_LISTS.map((k) => listQuery(env, site, p, k, 10, flt));
+    const online = { stmts: [env.DB.prepare(`SELECT COUNT(*) AS n FROM visits WHERE site_id = ? AND last > ? AND bot <= ?`).bind(siteId, now() - ONLINE_WINDOW, flt.bots)],
+      merge: (r) => r[0].results[0].n };
+    const [summary, previous, series, cseries, on, ...lr] = await runQueries(env, [
+      summaryQuery(env, site, p, flt), summaryQuery(env, site, pc, flt), seriesQuery(env, site, p, flt, bucket, tz), seriesQuery(env, site, pcs, flt, bucket, tz),
+      online, ...lists]);
+    return json({ summary, previous, series, cseries, bucket, compare: { from: cfrom, to: cto, cut, partial: cut < cto },
+      online: on, bots: summary.bots, lists: Object.fromEntries(DASH_LISTS.map((k, i) => [k, lr[i]])), now: now() });
   }
   if (path === '/api/map') {
-    const [countries, points] = await env.DB.batch([
-      env.DB.prepare(`SELECT country AS k, COUNT(*) AS n FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql}
-        AND country IS NOT NULL GROUP BY country ORDER BY n DESC`).bind(siteId, from, to, ...flt.args),
-      env.DB.prepare(`SELECT ROUND(lat, 1) AS lat, ROUND(lon, 1) AS lon, COUNT(*) AS n, MAX(city) AS city, MAX(country) AS country FROM visits
-        WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} AND lat IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC LIMIT 1500`).bind(siteId, from, to, ...flt.args),
-    ]);
-    return json({ countries: countries.results, points: points.results });
+    const p = await plan(env, site, from, to, flt);
+    const [countries, points] = await runQueries(env, [listQuery(env, site, p, 'country', 300, flt), pointsQuery(env, site, p, flt)]);
+    return json({ countries: countries.map(({ k, n }) => ({ k, n })), points });
   }
   if (path === '/api/list') {
     const kind = q('kind');
     if (!VISIT_DIMS[kind] && !HIT_DIMS[kind]) return err(400, 'Unknown list');
-    const lflt = kind === 'bot_network' ? visitFilter(url, true) : flt;
-    const { results } = await listStmt(env, kind, siteId, from, to, Math.min(int(q('limit'), 100), 500), lflt).all();
-    const total = (await summaryStmt(env, siteId, from, to, flt).first());
-    return json({ rows: results, total });
+    const p = await plan(env, site, from, to, kind === 'ip' ? { ...flt, on: true } : flt); // IP addresses are not summarised
+    const lflt = kind === 'bot_network' ? { ...flt, bots: 1 } : flt;
+    const [rows, total] = await runQueries(env, [listQuery(env, site, p, kind, Math.min(int(q('limit'), 100), 500), lflt), summaryQuery(env, site, p, flt)]);
+    return json({ rows, total });
   }
   if (path === '/api/visitors') {
     const before = int(q('before'), to);
     const { results } = await env.DB.prepare(`SELECT id, vid, start, last, actions, visit_no, ip, org, country, region, city, browser, os, device,
       screen, lang, referrer, ref_domain, search, utm_source, utm_campaign, landing, exit_page, bot FROM visits
-      WHERE site_id = ? AND start >= ? AND start < ?${flt.sql} ORDER BY start DESC LIMIT 50`).bind(siteId, from, Math.min(before, to), ...flt.args).all();
+      WHERE site_id = ? AND start >= ? AND start < ? AND bot <= ?${flt.sql} ORDER BY start DESC LIMIT 50`).bind(siteId, from, Math.min(before, to), flt.bots, ...flt.args).all();
     return json({ visits: results, now: now() });
   }
   if (path === '/api/visit') {
@@ -455,10 +652,13 @@ async function importClicky(req, env) {
   let items;
   try { items = clickyItems(await res.json()); } catch (e) { return err(400, e.message.startsWith('Clicky') ? e.message : 'Clicky sent something unexpected. Check the site ID and sitekey.'); }
   const stmts = [];
+  let tMin = Infinity, tMax = -Infinity;
+  const seen = (ms) => { tMin = Math.min(tMin, ms); tMax = Math.max(tMax, ms); };
   if (kind === 'visitors') {
     for (const v of items) {
       if (!v.session_id || !v.time) continue;
       const start = int(v.time) * 1000;
+      seen(start);
       const geo = str(v.geolocation, 200).split(',').map((x) => x.trim()).filter(Boolean);
       const countryName = geo.length ? geo[geo.length - 1] : '';
       const cc = str(v.country_code, 2).toUpperCase() || COUNTRY_NAMES[countryName.toLowerCase()] || null;
@@ -487,6 +687,7 @@ async function importClicky(req, env) {
       const type = TYPES[a.action_type];
       if (!type || !a.session_id || !a.time) continue;
       const t = int(a.time), visitId = `${siteId}:ck_${a.session_id}`;
+      seen(t * 1000);
       const next = nextTime.get(a.session_id);
       nextTime.set(a.session_id, t);
       const url = type === 'pv' || type === 'dl' ? clickyPath(a.action_url) : str(a.action_url || a.action_title, 500);
@@ -506,6 +707,10 @@ async function importClicky(req, env) {
     const m = String(e.message || e);
     if (/limit|exceed|quota/i.test(m)) return err(429, 'Cloudflare’s daily database write limit was reached. Run the import again tomorrow; it continues where it stopped.');
     throw e;
+  }
+  if (tMin <= tMax) { // imported days are summarised again; reports before the first tracked visit now have data
+    await env.DB.prepare('UPDATE sites SET first_visit = MIN(COALESCE(first_visit, ?1), ?1) WHERE id = ?2').bind(tMin, siteId).run();
+    await invalidate(env, siteId, tMin, tMax);
   }
   return json({ count: items.length, more: items.length >= CLICKY_PAGE });
 }
@@ -539,15 +744,25 @@ export default {
       return path === '/c' ? new Response(null, { status: 204, headers: CORS }) : err(500, 'Server error');
     }
   },
-  // daily: drop data older than ~13 months and expired logins
+  // hourly: summarise finished days; once a day also drop data older than ~13 months and expired logins
   async scheduled(event, env) {
     await ensureSchema(env);
-    const cut = now() - RETENTION;
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM hits WHERE ts < ?').bind(cut),
-      env.DB.prepare('DELETE FROM visits WHERE last < ?').bind(cut),
-      env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now()),
-    ]);
-    await markBotVisits(env);
+    const { results: sites } = await env.DB.prepare('SELECT id, tz, first_visit FROM sites').all();
+    const daily = new Date(event.scheduledTime || now()).getUTCHours() === 3;
+    for (const site of sites) {
+      if (daily) {
+        const cut = now() - RETENTION;
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM hits WHERE site_id = ? AND ts < ?').bind(site.id, cut),
+          env.DB.prepare('DELETE FROM visits WHERE site_id = ? AND last < ?').bind(site.id, cut),
+          ...(site.tz == null ? [] : [
+            env.DB.prepare(`DELETE FROM daily WHERE site_id = ? AND dim IN (${DIMS_IN}) AND day < ?`).bind(site.id, dayOf(cut, site.tz)),
+            env.DB.prepare('DELETE FROM daily_state WHERE site_id = ? AND day < ?').bind(site.id, dayOf(cut, site.tz))]),
+        ]);
+      }
+      if (site.tz == null) continue;
+      for (const d of (await pendingDays(env, site, -Infinity, Infinity)).slice(0, 10)) await rollDay(env, site.id, d, site.tz);
+    }
+    if (daily) await env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now()).run();
   },
 };
