@@ -38,3 +38,5 @@ CREATE TABLE IF NOT EXISTS daily (
 -- which days are summarised (day = days since 1970 in the site's time zone)
 CREATE TABLE IF NOT EXISTS daily_state (site_id INTEGER NOT NULL, day INTEGER NOT NULL, rolled INTEGER NOT NULL, PRIMARY KEY (site_id, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+-- finds the visits that include a page or link (filtering by a page) without scanning every hit
+CREATE INDEX IF NOT EXISTS hits_url ON hits (site_id, url, ts);

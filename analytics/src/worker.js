@@ -284,14 +284,14 @@ const SEARCH_NAMES = ['google', 'bing', 'yahoo', 'duckduckgo', 'yandex', 'baidu'
 const SOCIAL_NAMES = ['facebook', 'instagram', 'linkedin', 'pinterest', 'reddit', 'youtube', 'tiktok', 'whatsapp', 'telegram', 'snapchat', 'quora', 'tumblr', 'twitter', 'threads', 'messenger'];
 const SOCIAL_HOSTS = ['t.co', 'x.com', 'fb.me', 'fb.com', 'lnkd.in', 'youtu.be', 'wa.me', 't.me', 'vk.com', 'ok.ru'];
 // a name matches name.tld, sub.name.tld and a campaign-only source "(name…)"; a host matches itself and its subdomains.
-// The lists go through json_each so the expression stays shallow (SQLite limits expression depth to 100).
-const jl = (a) => `json_each('${JSON.stringify(a)}')`;
-const anyName = (a) => `EXISTS (SELECT 1 FROM ${jl(a)} WHERE ref_domain LIKE value || '.%' OR ref_domain LIKE '%.' || value || '.%' OR ref_domain LIKE '(' || value || '%')`;
-const anyHost = (a) => `EXISTS (SELECT 1 FROM ${jl(a)} WHERE ref_domain = value OR ref_domain LIKE '%.' || value)`;
+// ORs are nested as a balanced tree: a flat chain would pass SQLite's expression depth limit of 100.
+const anyOf = (t) => (t.length === 1 ? t[0] : `(${anyOf(t.slice(0, t.length >> 1))} OR ${anyOf(t.slice(t.length >> 1))})`);
+const byName = (e) => `(ref_domain LIKE '${e}.%' OR ref_domain LIKE '%.${e}.%' OR ref_domain LIKE '(${e}%')`;
+const byHost = (e) => `(ref_domain = '${e}' OR ref_domain LIKE '%.${e}')`;
 const SOURCE_SQL = `CASE
-  WHEN lower(utm_medium) IN (SELECT value FROM ${jl(AD_MEDIUMS)}) OR EXISTS (SELECT 1 FROM ${jl(AD_HOSTS)} WHERE instr(ref_domain, value) > 0) THEN 'Advertising'
-  WHEN search IS NOT NULL OR ${anyName(SEARCH_NAMES)} OR ${anyHost(['search.brave.com'])} THEN 'Searches'
-  WHEN ${anyName(SOCIAL_NAMES)} OR ${anyHost(SOCIAL_HOSTS)} THEN 'Social media'
+  WHEN lower(utm_medium) IN (${AD_MEDIUMS.map((m) => `'${m}'`).join(', ')}) OR ${anyOf(AD_HOSTS.map((e) => `instr(ref_domain, '${e}') > 0`))} THEN 'Advertising'
+  WHEN search IS NOT NULL OR ${anyOf([...SEARCH_NAMES.map(byName), byHost('search.brave.com')])} THEN 'Searches'
+  WHEN ${anyOf([...SOCIAL_NAMES.map(byName), ...SOCIAL_HOSTS.map(byHost)])} THEN 'Social media'
   WHEN ref_domain IS NOT NULL AND ref_domain <> '' THEN 'Links'
   ELSE 'Direct' END`;
 const VISIT_DIMS = {
@@ -320,7 +320,14 @@ function visitFilter(url) {
   if (!f || v == null) return { sql: '', args: [], bots };
   if (VISIT_DIMS[f]) return { sql: ` AND ${VISIT_DIMS[f]} = ?`, args: [v], bots, on: true };
   if (f === 'vid') return { sql: ' AND vid = ?', args: [v], bots, on: true };
-  if (HIT_DIMS[f]) return { sql: ` AND id IN (SELECT visit_id FROM hits WHERE site_id = visits.site_id AND type = ? AND ${HIT_DIMS[f][1]} = ?)`, args: [HIT_DIMS[f][0], v], bots, on: true };
+  if (HIT_DIMS[f]) {
+    // visits that include this page/link: the matching hits are looked up once (index hits_url), not once per visit,
+    // within the range plus the comparison window and a day for visits that run past the end
+    const { from, to } = range(url);
+    const lo = Math.min(from, int(url.searchParams.get('cfrom'), from)) - DAY, hi = Math.max(to, int(url.searchParams.get('cto'), to)) + DAY;
+    return { sql: ` AND id IN (SELECT visit_id FROM hits WHERE site_id = ? AND ${HIT_DIMS[f][1]} = ? AND type = ? AND ts >= ? AND ts < ?)`,
+      args: [int(url.searchParams.get('site')), v, HIT_DIMS[f][0], lo, hi], bots, on: true };
+  }
   return { sql: '', args: [], bots };
 }
 
@@ -329,7 +336,8 @@ function visitFilter(url) {
 // finished day is summarised once (in the site's time zone) into `daily`; reports read whole days
 // from there and only count the rest (normally today) from raw visits.
 const ROLL_VISIT = Object.keys(VISIT_DIMS).filter((k) => k !== 'ip');
-const ROLL_VERSION = '2:' + ROLL_VISIT.join(',') + ':' + SOURCE_SQL.length; // bump when a summarised report changes
+// bump when a summarised report changes (the stored value is what is live; the source grouping was only rewritten, not changed)
+const ROLL_VERSION = '2:' + ROLL_VISIT.join(',') + ':1487';
 const ALL_DIMS = ['_total', '_pt', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
 const DIMS_IN = ALL_DIMS.map((d) => `'${d}'`).join(', ');
 const SETTLE = 2 * HOUR; // a day is summarised once its last visits can no longer change
