@@ -37,9 +37,9 @@
   }
 
   // ---- pageviews + time on page (counts only while the tab is visible)
-  var hit, seen = 0, visibleSince = 0, timer, lastUrl, ref = document.referrer;
+  var hit, sent, seen = 0, visibleSince = 0, timer, lastUrl, ref = document.referrer;
   function elapsed() { return Math.round((seen + (visibleSince ? Date.now() - visibleSince : 0)) / 1000); }
-  function ping(beacon) { if (hit && elapsed() > 0) send({ t: 'p', h: hit, d: elapsed() }, beacon); }
+  function ping(beacon) { if (hit && sent && elapsed() > 0) send({ t: 'p', h: hit, d: elapsed() }, beacon); }
   function schedule() {
     clearTimeout(timer);
     var s = elapsed(); if (s >= 1800) return;
@@ -47,25 +47,52 @@
     var next = s < 20 ? 20 : s < 60 ? 60 : (Math.floor(s / 240) + 1) * 240;
     timer = setTimeout(function () { if (document.visibilityState === 'visible') { ping(); schedule(); } }, (next - s) * 1000);
   }
-  function pageview() {
-    if (location.href === lastUrl) return;
-    if (hit) ping(true);
-    lastUrl = location.href; hit = rid(); seen = 0;
-    visibleSince = document.visibilityState === 'visible' ? Date.now() : 0;
+  // Pages that change the address without loading (single-page apps, or posts that load one after another
+  // as you scroll) are counted once per page load each, and only after 3 seconds on screen: scrolling past
+  // or back through posts adds no pageviews. Returning to a post adds to its reading time.
+  var pages = {}, pending;
+  function path() { return location.pathname + location.search; }
+  function leave() { // stop the clock on the current page and keep its time for a return
+    clearTimeout(pending); pending = 0;
+    if (!hit) return;
+    ping(true);
+    if (visibleSince) seen += Date.now() - visibleSince;
+    pages[lastUrl] = { h: hit, s: seen, sent: sent };
+  }
+  function count() {
+    pending = 0;
+    if (document.visibilityState !== 'visible') { pending = -1; return; } // counted when the tab is shown
+    sent = true;
     send({ t: 'pv', h: hit, u: location.href, r: ref, ti: document.title, sw: screen.width, sh: screen.height, l: navigator.language });
     ref = location.href; // later in-site navigations are not new referrers
     schedule();
   }
+  function pageview(inPage) {
+    var u = path();
+    if (u === lastUrl && hit) return;
+    leave();
+    var p = pages[u] || { h: rid(), s: 0, sent: false };
+    lastUrl = u; hit = p.h; seen = p.s; sent = p.sent;
+    visibleSince = document.visibilityState === 'visible' ? Date.now() : 0;
+    if (sent) { schedule(); return; } // back on a page already counted: only its time grows
+    if (inPage) pending = setTimeout(function () { if (lastUrl === u) count(); }, 3000);
+    else count();
+  }
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { visibleSince = Date.now(); session(false); schedule(); }
+    if (document.visibilityState === 'visible') {
+      visibleSince = Date.now(); session(false); schedule();
+      if (pending === -1) count();
+    }
     else { if (visibleSince) seen += Date.now() - visibleSince; visibleSince = 0; ping(true); }
   });
   window.addEventListener('pagehide', function () { ping(true); });
 
   // single-page apps
   var push = history.pushState;
-  history.pushState = function () { var r = push.apply(this, arguments); setTimeout(pageview, 0); return r; };
-  window.addEventListener('popstate', function () { setTimeout(pageview, 0); });
+  var replace = history.replaceState;
+  history.pushState = function () { var r = push.apply(this, arguments); setTimeout(function () { pageview(true); }, 0); return r; };
+  history.replaceState = function () { var r = replace.apply(this, arguments); setTimeout(function () { pageview(true); }, 0); return r; };
+  window.addEventListener('popstate', function () { setTimeout(function () { pageview(true); }, 0); });
 
   // ---- outbound links and downloads
   var DL = /\.(pdf|zip|rar|7z|gz|tar|dmg|exe|msi|apk|ipa|pkg|deb|rpm|iso|csv|xlsx?|docx?|pptx?|mp3|mp4|mov|avi|mkv|epub)(\?|#|$)/i;
