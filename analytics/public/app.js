@@ -356,7 +356,7 @@ async function viewDashboard(main) {
     const d = await api('/api/dashboard?' + qs(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}));
     const s = d.summary, p = d.previous;
     const tiles = [
-      ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Pageviews', s.pageviews, p.pageviews, n, true],
+      ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Total pageviews', s.pageviews, p.pageviews, n, true],
       ['Views / visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString(), true],
       ['Avg time / visit', s.avg_time / 1000, p.avg_time / 1000, dur, true],
       ['Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
@@ -388,7 +388,7 @@ async function viewDashboard(main) {
     loadedAt = Date.now();
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
-      const metricName = { visitors: 'Visitors', visits: 'Visits', pageviews: 'Pageviews' };
+      const metricName = { visitors: 'Visitors', visits: 'Visits', pageviews: 'Total pageviews' };
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
@@ -462,7 +462,7 @@ async function viewSimple(main) {
     const stats = [
       ['visitors', 'Unique visitors', s.visitors, p.visitors, n],
       ['visits', 'Visits', s.visits, p.visits, n],
-      ['pageviews', 'Pageviews', s.pageviews, p.pageviews, n],
+      ['pageviews', 'Total pageviews', s.pageviews, p.pageviews, n],
       [null, 'Views per visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
       [null, 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
       [null, 'Visit duration', s.avg_time / 1000, p.avg_time / 1000, dur],
@@ -475,7 +475,7 @@ async function viewSimple(main) {
         h('div', { class: 'slabel' }, lbl), h('div', { class: 'svalue' }, f(v)), h('div', { class: 'schg' }, chg(v, prev, upGood) || ' '))));
       chartBox.replaceChildren(lineChart({
         points: fillSeries(d.series, d.bucket, from, to, true), cpoints: cmp && cmp.sameLength ? fillSeries(d.cseries, d.bucket, d.compare.from, d.compare.to) : null,
-        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', pageviews: 'Pageviews' }[state.metric], bucket: d.bucket,
+        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', pageviews: 'Total pageviews' }[state.metric], bucket: d.bucket,
         mainLabel: cmp ? cmp.mainLabel : null, cmpLabel: cmp ? cmp.short : null }));
     };
     draw();
@@ -587,7 +587,7 @@ function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel })
   const legend = cps.length ? h('div', { class: 'legend' }, h('span', {}, h('span', { class: 'key' }), mainLabel), h('span', {}, h('span', { class: 'key cmp' }), cmpLabel)) : null;
   // table view for screen readers / exact numbers
   const table = h('details', { class: 'small muted', style: 'margin-top:6px' }, h('summary', {}, 'Show as table'),
-    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Pageviews'),
+    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Total pageviews'),
       cps.length ? h('th', {}, name + ' · ' + cmpLabel) : null)),
       h('tbody', {}, axis.map((a, i) => { const p = points[i]; return h('tr', {}, h('td', {}, tickLabel(a.t)), h('td', {}, p ? n(p.visitors) : '–'), h('td', {}, p ? n(p.visits) : '–'),
         h('td', {}, p ? n(p.pageviews) : '–'), cps.length ? h('td', {}, cps[i] ? n(cps[i][m]) : '–') : null); }))));
