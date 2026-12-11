@@ -356,8 +356,8 @@ async function viewDashboard(main) {
     const d = await api('/api/dashboard?' + qs(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}));
     const s = d.summary, p = d.previous;
     const tiles = [
-      ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Actions', s.actions, p.actions, n, true],
-      ['Actions / visit', s.visits ? s.actions / s.visits : 0, p.visits ? p.actions / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString(), true],
+      ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Pageviews', s.pageviews, p.pageviews, n, true],
+      ['Views / visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString(), true],
       ['Avg time / visit', s.avg_time / 1000, p.avg_time / 1000, dur, true],
       ['Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
       ['Returning visits', pct(s.returners, s.visits), pct(p.returners, p.visits), (x) => x + '%', true],
@@ -388,7 +388,7 @@ async function viewDashboard(main) {
     loadedAt = Date.now();
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
-      const metricName = { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' };
+      const metricName = { visitors: 'Visitors', visits: 'Visits', pageviews: 'Pageviews' };
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
@@ -462,8 +462,8 @@ async function viewSimple(main) {
     const stats = [
       ['visitors', 'Unique visitors', s.visitors, p.visitors, n],
       ['visits', 'Visits', s.visits, p.visits, n],
-      ['actions', 'Actions', s.actions, p.actions, n],
-      [null, 'Actions per visit', s.visits ? s.actions / s.visits : 0, p.visits ? p.actions / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
+      ['pageviews', 'Pageviews', s.pageviews, p.pageviews, n],
+      [null, 'Views per visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
       [null, 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
       [null, 'Visit duration', s.avg_time / 1000, p.avg_time / 1000, dur],
     ];
@@ -475,7 +475,7 @@ async function viewSimple(main) {
         h('div', { class: 'slabel' }, lbl), h('div', { class: 'svalue' }, f(v)), h('div', { class: 'schg' }, chg(v, prev, upGood) || ' '))));
       chartBox.replaceChildren(lineChart({
         points: fillSeries(d.series, d.bucket, from, to, true), cpoints: cmp && cmp.sameLength ? fillSeries(d.cseries, d.bucket, d.compare.from, d.compare.to) : null,
-        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', actions: 'Actions' }[state.metric], bucket: d.bucket,
+        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', pageviews: 'Pageviews' }[state.metric], bucket: d.bucket,
         mainLabel: cmp ? cmp.mainLabel : null, cmpLabel: cmp ? cmp.short : null }));
     };
     draw();
@@ -523,7 +523,7 @@ function fillSeries(rows, bucket, from, to, untilNow = false) {
   for (let t = from; t < last; t = bucket < DAY ? t + bucket : addDays(t, 1)) {
     const b = Math.floor((t + tz) / bucket);
     const r = byB.get(b) || {};
-    out.push({ t, visitors: r.visitors || 0, visits: r.visits || 0, actions: r.actions || 0 });
+    out.push({ t, visitors: r.visitors || 0, visits: r.visits || 0, pageviews: r.pageviews || 0 });
   }
   return out;
 }
@@ -587,10 +587,10 @@ function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel })
   const legend = cps.length ? h('div', { class: 'legend' }, h('span', {}, h('span', { class: 'key' }), mainLabel), h('span', {}, h('span', { class: 'key cmp' }), cmpLabel)) : null;
   // table view for screen readers / exact numbers
   const table = h('details', { class: 'small muted', style: 'margin-top:6px' }, h('summary', {}, 'Show as table'),
-    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Actions'),
+    h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Pageviews'),
       cps.length ? h('th', {}, name + ' · ' + cmpLabel) : null)),
       h('tbody', {}, axis.map((a, i) => { const p = points[i]; return h('tr', {}, h('td', {}, tickLabel(a.t)), h('td', {}, p ? n(p.visitors) : '–'), h('td', {}, p ? n(p.visits) : '–'),
-        h('td', {}, p ? n(p.actions) : '–'), cps.length ? h('td', {}, cps[i] ? n(cps[i][m]) : '–') : null); }))));
+        h('td', {}, p ? n(p.pageviews) : '–'), cps.length ? h('td', {}, cps[i] ? n(cps[i][m]) : '–') : null); }))));
   wrap.append(legend || '', s, marker, cmarker, table);
   return wrap;
 }

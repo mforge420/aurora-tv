@@ -62,6 +62,14 @@ function ensureSchema(env) {
       await env.DB.batch([env.DB.prepare('DELETE FROM daily'), env.DB.prepare('DELETE FROM daily_state'),
         env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('rollup', ?)").bind(ROLL_VERSION)]);
     }
+    // pageviews joined the summaries: count them once for days already summarised instead of redoing every day
+    if (!(await env.DB.prepare("SELECT v FROM meta WHERE k = 'pv'").first())) {
+      const D = `CAST((h.ts + s.tz) / ${DAY} AS INTEGER)`;
+      await env.DB.batch([env.DB.prepare(`INSERT OR REPLACE INTO daily (${COLS}) SELECT h.site_id, '_pv', ${D} AS d, COALESCE(v.bot, 0) AS vb, '',
+        COUNT(*), 0, 0, 0, 0, 0, 0, NULL FROM hits h JOIN sites s ON s.id = h.site_id AND s.tz IS NOT NULL LEFT JOIN visits v ON v.id = h.visit_id
+        WHERE h.type = 'pv' AND EXISTS (SELECT 1 FROM daily_state ds WHERE ds.site_id = h.site_id AND ds.day = ${D}) GROUP BY h.site_id, d, vb`),
+        env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('pv', '1')")]);
+    }
     // re-flag stored visits whenever the list of hosting networks changes
     const ver = await env.DB.prepare("SELECT v FROM meta WHERE k = 'bot_networks'").first();
     if (ver?.v !== BOT_VERSION) {
@@ -338,7 +346,7 @@ function visitFilter(url) {
   // hits are looked up within the range plus the comparison window, and a day for visits that run past the end
   const lo = Math.min(from, int(url.searchParams.get('cfrom'), from)) - DAY, hi = Math.max(to, int(url.searchParams.get('cto'), to)) + DAY;
   const site = int(url.searchParams.get('site'));
-  let sql = '', args = [];
+  let sql = '', args = [], pvSql = '', pvArgs = [];
   for (const { f, op, v } of list) {
     const marks = v.map(() => '?').join(', ');
     const like = (e) => '(' + v.map(() => `${e} LIKE ? ESCAPE '\\'`).join(' OR ') + ')';
@@ -348,6 +356,11 @@ function visitFilter(url) {
       const cond = text ? like(col) : `${col} IN (${marks})`;
       sql += ` AND id ${neg ? 'NOT IN' : 'IN'} (SELECT visit_id FROM hits WHERE site_id = ? AND ${cond} AND type = ? AND ts >= ? AND ts < ?)`;
       args.push(site, ...(text ? v.map(likeArg) : v), type, lo, hi);
+      if (type === 'pv') { // pageviews then count only the matching (or the other) pages, as Plausible does
+        const hc = text ? like('h.' + col) : `h.${col} IN (${marks})`;
+        pvSql += neg ? ` AND (h.${col} IS NULL OR NOT ${hc})` : ` AND ${hc}`;
+        pvArgs.push(...(text ? v.map(likeArg) : v));
+      }
       continue;
     }
     const e = f === 'vid' ? 'vid' : VISIT_DIMS[f];
@@ -356,7 +369,7 @@ function visitFilter(url) {
     else if (op === 'not') { sql += ` AND (${e} IS NULL OR ${e} NOT IN (${marks}))`; args.push(...v); }
     else { sql += ` AND ${e} IN (${marks})`; args.push(...v); }
   }
-  return { sql, args, bots, on: true };
+  return { sql, args, bots, on: true, pv: { sql: pvSql, args: pvArgs } };
 }
 
 // ------------------------------------------------------------------ daily summaries
@@ -366,7 +379,7 @@ function visitFilter(url) {
 const ROLL_VISIT = Object.keys(VISIT_DIMS).filter((k) => k !== 'ip');
 // bump when a summarised report changes (the stored value is what is live; the source grouping was only rewritten, not changed)
 const ROLL_VERSION = '3:' + ROLL_VISIT.join(','); // 3: Newsletter channel
-const ALL_DIMS = ['_total', '_pt', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
+const ALL_DIMS = ['_total', '_pt', '_pv', ...ROLL_VISIT, ...Object.keys(HIT_DIMS)];
 const DIMS_IN = ALL_DIMS.map((d) => `'${d}'`).join(', ');
 const SETTLE = 2 * HOUR; // a day is summarised once its last visits can no longer change
 const dayOf = (ms, tz) => Math.floor((ms + tz) / DAY);
@@ -383,6 +396,8 @@ function rollStmts(env, siteId, d, tz) {
       SUM(actions <= 1), SUM(actions), SUM(visit_no > 1), NULL ${V} GROUP BY bot`),
     P(`INSERT INTO daily (${COLS}) SELECT ?1, '_pt', ?2, bot, ROUND(lat, 1) || ',' || ROUND(lon, 1) AS pk, COUNT(*), 0, 0, 0, 0, 0, 0,
       COALESCE(MAX(city), '') || '|' || COALESCE(MAX(country), '') ${V} AND lat IS NOT NULL GROUP BY bot, pk`),
+    P(`INSERT INTO daily (${COLS}) SELECT ?1, '_pv', ?2, COALESCE(v.bot, 0) AS vb, '', COUNT(*), 0, 0, 0, 0, 0, 0, NULL
+      FROM hits h LEFT JOIN visits v ON v.id = h.visit_id WHERE h.site_id = ?1 AND h.ts >= ?3 AND h.ts < ?4 AND h.type = 'pv' GROUP BY vb`),
     ...ROLL_VISIT.map((dim) => P(`INSERT INTO daily (${COLS}) SELECT ?1, '${dim}', ?2, bot, ${VISIT_DIMS[dim]} AS dk, COUNT(*), COUNT(DISTINCT vid),
       SUM(last - start), 0, SUM(actions <= 1), SUM(actions), 0, NULL ${V} AND dk IS NOT NULL AND dk <> '' GROUP BY bot, dk`)),
     ...Object.entries(HIT_DIMS).map(([dim, [type, col]]) => P(`INSERT INTO daily (${COLS}) SELECT ?1, '${dim}', ?2, COALESCE(v.bot, 0) AS vb,
@@ -488,23 +503,38 @@ function listQuery(env, site, p, kind, limit, flt) {
     : { k: r.k, n: r.n, t: r.n ? Math.round(r.t / r.n) : 0, b: r.b }) };
 }
 
+// pageviews in a raw interval, by bot flag; with filters, only those of the matching visits (and pages)
+// bucket: group by time bucket (and leave out bots) instead of by bot flag
+function pvStmt(env, site, iv, flt, bucket) {
+  const w = within('h.ts', iv);
+  const f = flt.on ? { sql: ` AND h.visit_id IN (SELECT id FROM visits WHERE site_id = ? AND start >= ? AND start < ?${flt.sql})${flt.pv.sql}`,
+    args: [site.id, iv[0] - DAY, iv[1], ...flt.args, ...flt.pv.args] } : { sql: '', args: [] };
+  const from = `FROM hits h LEFT JOIN visits v ON v.id = h.visit_id WHERE h.site_id = ? AND ${w.sql} AND h.type = 'pv'${f.sql}`;
+  if (!bucket) return env.DB.prepare(`SELECT COALESCE(v.bot, 0) AS bot, COUNT(*) AS pv ${from} GROUP BY bot`).bind(site.id, ...w.args, ...f.args);
+  return env.DB.prepare(`SELECT CAST((h.ts + ?) / ? AS INTEGER) AS b, COUNT(*) AS pageviews ${from} AND COALESCE(v.bot, 0) <= ? GROUP BY b`)
+    .bind(bucket.tz, bucket.size, site.id, ...w.args, ...f.args, flt.bots);
+}
+
 function summaryQuery(env, site, p, flt) {
   const stmts = [];
   if (p.days) stmts.push(env.DB.prepare(`SELECT bot, SUM(n) AS n, SUM(u) AS u, SUM(t) AS t, SUM(b) AS b, SUM(a) AS a, SUM(r) AS r FROM daily
     WHERE site_id = ? AND dim = '_total' AND day BETWEEN ? AND ? GROUP BY bot`).bind(site.id, p.days[0], p.days[1]));
+  if (p.days) stmts.push(env.DB.prepare(`SELECT bot, SUM(n) AS pv FROM daily WHERE site_id = ? AND dim = '_pv' AND day BETWEEN ? AND ? GROUP BY bot`)
+    .bind(site.id, p.days[0], p.days[1]));
+  for (const iv of p.raw) stmts.push(pvStmt(env, site, iv, flt));
   for (const iv of p.raw) {
     const w = within('start', iv);
     stmts.push(env.DB.prepare(`SELECT bot, COUNT(*) AS n, COUNT(DISTINCT vid) AS u, SUM(last - start) AS t, SUM(actions <= 1) AS b,
       SUM(actions) AS a, SUM(visit_no > 1) AS r FROM visits WHERE site_id = ? AND ${w.sql}${flt.sql} GROUP BY bot`).bind(site.id, ...w.args, ...flt.args));
   }
   return { stmts, merge: (res) => {
-    const s = { n: 0, u: 0, t: 0, b: 0, a: 0, r: 0 }; let bots = 0;
+    const s = { n: 0, u: 0, t: 0, b: 0, a: 0, r: 0, pv: 0 }; let bots = 0;
     for (const row of res.flatMap((r) => r.results)) {
-      if (row.bot) bots += row.n;
+      if (row.bot) bots += row.n || 0;
       if (row.bot > flt.bots) continue;
       for (const f in s) s[f] += row[f] || 0;
     }
-    return { visits: s.n, visitors: s.u, actions: s.a, avg_time: s.n ? Math.round(s.t / s.n) : 0, bounces: s.b, returners: s.r, bots };
+    return { visits: s.n, visitors: s.u, pageviews: s.pv, actions: s.a, avg_time: s.n ? Math.round(s.t / s.n) : 0, bounces: s.b, returners: s.r, bots };
   } };
 }
 
@@ -514,7 +544,10 @@ function seriesQuery(env, site, p, flt, bucket, tz) {
   const useDays = bucket === DAY && p.days;
   if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS visits, SUM(u) AS visitors, SUM(a) AS actions FROM daily
     WHERE site_id = ? AND dim = '_total' AND day BETWEEN ? AND ? AND bot <= ? GROUP BY day`).bind(site.id, p.days[0], p.days[1], flt.bots));
+  if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS pageviews FROM daily
+    WHERE site_id = ? AND dim = '_pv' AND day BETWEEN ? AND ? AND bot <= ? GROUP BY day`).bind(site.id, p.days[0], p.days[1], flt.bots));
   const raw = useDays ? p.raw : p.span;
+  for (const iv of raw) stmts.push(pvStmt(env, site, iv, flt, { tz, size: bucket }));
   for (const iv of raw) {
     const w = within('start', iv);
     stmts.push(env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions
@@ -522,8 +555,12 @@ function seriesQuery(env, site, p, flt, bucket, tz) {
   }
   return { stmts, merge: (res) => {
     const m = new Map();
-    const add = (b, r) => { const o = m.get(b) || { b, visitors: 0, visits: 0, actions: 0 }; o.visitors += r.visitors; o.visits += r.visits; o.actions += r.actions; m.set(b, o); };
-    res.forEach((r, i) => r.results.forEach((row) => (useDays && i === 0 ? add(Math.floor((dayStart(row.day, site.tz) + tz) / DAY), row) : add(row.b, row))));
+    const add = (b, r) => {
+      const o = m.get(b) || { b, visitors: 0, visits: 0, pageviews: 0, actions: 0 };
+      for (const f of ['visitors', 'visits', 'pageviews', 'actions']) o[f] += r[f] || 0;
+      m.set(b, o);
+    };
+    res.forEach((r, i) => r.results.forEach((row) => (useDays && i < 2 ? add(Math.floor((dayStart(row.day, site.tz) + tz) / DAY), row) : add(row.b, row))));
     return [...m.values()].sort((a, b) => a.b - b.b);
   } };
 }
