@@ -388,8 +388,8 @@ async function viewDashboard(main) {
     loadedAt = Date.now();
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
-      const metricName = { visitors: 'Visitors', visits: 'Visits', pageviews: 'Total pageviews' };
-      if (!metricName[state.metric]) state.metric = 'visitors'; // rates and times are charted on Simple only
+      const metricName = Object.fromEntries(Object.entries(METRICS).map(([k, [nm]]) => [k, nm]));
+      if (!metricName[state.metric]) state.metric = 'visitors';
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
