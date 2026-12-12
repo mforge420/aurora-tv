@@ -356,12 +356,13 @@ async function viewDashboard(main) {
     const d = await api('/api/dashboard?' + qs(cmp ? { cfrom: cmp.from, cto: cmp.to } : {}));
     const s = d.summary, p = d.previous;
     const tiles = [
-      ['Visitors', s.visitors, p.visitors, n, true], ['Visits', s.visits, p.visits, n, true], ['Total pageviews', s.pageviews, p.pageviews, n, true],
-      ['Views / visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString(), true],
-      ['Avg time / visit', s.avg_time / 1000, p.avg_time / 1000, dur, true],
-      ['Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
-      ['Returning visits', pct(s.returners, s.visits), pct(p.returners, p.visits), (x) => x + '%', true],
-    ].map(([lbl, v, prev, f, upGood]) => {
+      ['visitors', 'Visitors', s.visitors, p.visitors, n, true], ['visits', 'Visits', s.visits, p.visits, n, true],
+      ['pageviews', 'Total pageviews', s.pageviews, p.pageviews, n, true],
+      ['vpv', 'Views / visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString(), true],
+      ['duration', 'Avg time / visit', s.avg_time / 1000, p.avg_time / 1000, dur, true],
+      ['bounce_rate', 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
+      ['returning', 'Returning visits', pct(s.returners, s.visits), pct(p.returners, p.visits), (x) => x + '%', true],
+    ].map(([metric, lbl, v, prev, f, upGood]) => {
       let delta = null;
       if (cmp) {
         const was = h('span', { class: 'was' }, ' from ' + f(prev));
@@ -372,8 +373,11 @@ async function viewDashboard(main) {
             : h('span', {}, h('span', { class: (ch > 0 ? 'up ' : 'down ') + ((ch > 0) === upGood ? 'good' : 'bad') }, Math.abs(ch) + '%'), was);
         }
       }
-      return h('div', { class: 'tile', title: cmp ? `${cmp.long}${d.compare.partial ? ' (up to the same time)' : ''}: ${f(prev)}` : null },
+      // a tile is also the chart's switch: clicking it charts that number
+      const el = h('button', { class: 'tile', 'data-metric': metric, onclick: () => { state.metric = metric; drawChart(); },
+        title: 'Chart ' + lbl.toLowerCase() + (cmp ? ` · ${cmp.long}${d.compare.partial ? ' (up to the same time)' : ''}: ${f(prev)}` : '') },
         h('div', { class: 'label' }, lbl), h('div', { class: 'value' }, f(v)), delta ? h('div', { class: 'delta' }, delta) : null);
+      return el;
     });
     const compareRow = h('div', { class: 'compare-row' },
       compareControls(from, to, cmp, load),
@@ -390,6 +394,7 @@ async function viewDashboard(main) {
     const drawChart = () => {
       const metricName = Object.fromEntries(Object.entries(METRICS).map(([k, [nm]]) => [k, nm]));
       if (!metricName[state.metric]) state.metric = 'visitors';
+      for (const t of tiles) { const on = t.dataset.metric === state.metric; t.classList.toggle('on', on); t.setAttribute('aria-pressed', String(on)); }
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
@@ -526,7 +531,8 @@ function fillSeries(rows, bucket, from, to, untilNow = false) {
     const r = byB.get(b) || {};
     const visits = r.visits || 0, pageviews = r.pageviews || 0;
     out.push({ t, visitors: r.visitors || 0, visits, pageviews,
-      vpv: visits ? pageviews / visits : 0, bounce_rate: visits ? pct(r.bounces || 0, visits) : 0, duration: visits ? (r.t || 0) / visits / 1000 : 0 });
+      vpv: visits ? pageviews / visits : 0, bounce_rate: visits ? pct(r.bounces || 0, visits) : 0, duration: visits ? (r.t || 0) / visits / 1000 : 0,
+      returning: visits ? pct(r.r || 0, visits) : 0 });
   }
   return out;
 }
@@ -537,7 +543,7 @@ function fillSeries(rows, bucket, from, to, untilNow = false) {
 const METRICS = {
   visitors: ['Visitors', (x) => n(x)], visits: ['Visits', (x) => n(x)], pageviews: ['Total pageviews', (x) => n(x)],
   vpv: ['Views per visit', (x) => (Math.round(x * 10) / 10).toString()], bounce_rate: ['Bounce rate', (x) => Math.round(x) + '%'],
-  duration: ['Visit duration', (x) => dur(x)],
+  duration: ['Visit duration', (x) => dur(x)], returning: ['Returning visits', (x) => Math.round(x) + '%'],
 };
 function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel }) {
   const wrap = h('div', { class: 'chart' });

@@ -542,7 +542,7 @@ function summaryQuery(env, site, p, flt) {
 function seriesQuery(env, site, p, flt, bucket, tz) {
   const stmts = [];
   const useDays = bucket === DAY && p.days;
-  if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS visits, SUM(u) AS visitors, SUM(a) AS actions, SUM(b) AS bounces, SUM(t) AS t FROM daily
+  if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS visits, SUM(u) AS visitors, SUM(a) AS actions, SUM(b) AS bounces, SUM(t) AS t, SUM(r) AS r FROM daily
     WHERE site_id = ? AND dim = '_total' AND day BETWEEN ? AND ? AND bot <= ? GROUP BY day`).bind(site.id, p.days[0], p.days[1], flt.bots));
   if (useDays) stmts.push(env.DB.prepare(`SELECT day, SUM(n) AS pageviews FROM daily
     WHERE site_id = ? AND dim = '_pv' AND day BETWEEN ? AND ? AND bot <= ? GROUP BY day`).bind(site.id, p.days[0], p.days[1], flt.bots));
@@ -551,13 +551,13 @@ function seriesQuery(env, site, p, flt, bucket, tz) {
   for (const iv of raw) {
     const w = within('start', iv);
     stmts.push(env.DB.prepare(`SELECT CAST((start + ?) / ? AS INTEGER) AS b, COUNT(DISTINCT vid) AS visitors, COUNT(*) AS visits, SUM(actions) AS actions,
-      SUM(actions <= 1) AS bounces, SUM(last - start) AS t FROM visits WHERE site_id = ? AND ${w.sql} AND bot <= ?${flt.sql} GROUP BY b`).bind(tz, bucket, site.id, ...w.args, flt.bots, ...flt.args));
+      SUM(actions <= 1) AS bounces, SUM(last - start) AS t, SUM(visit_no > 1) AS r FROM visits WHERE site_id = ? AND ${w.sql} AND bot <= ?${flt.sql} GROUP BY b`).bind(tz, bucket, site.id, ...w.args, flt.bots, ...flt.args));
   }
   return { stmts, merge: (res) => {
     const m = new Map();
     const add = (b, r) => {
-      const o = m.get(b) || { b, visitors: 0, visits: 0, pageviews: 0, actions: 0, bounces: 0, t: 0 };
-      for (const f of ['visitors', 'visits', 'pageviews', 'actions', 'bounces', 't']) o[f] += r[f] || 0;
+      const o = m.get(b) || { b, visitors: 0, visits: 0, pageviews: 0, actions: 0, bounces: 0, t: 0, r: 0 };
+      for (const f of ['visitors', 'visits', 'pageviews', 'actions', 'bounces', 't', 'r']) o[f] += r[f] || 0;
       m.set(b, o);
     };
     res.forEach((r, i) => r.results.forEach((row) => (useDays && i < 2 ? add(Math.floor((dayStart(row.day, site.tz) + tz) / DAY), row) : add(row.b, row))));
