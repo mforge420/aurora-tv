@@ -389,6 +389,7 @@ async function viewDashboard(main) {
     const chartCard = h('div', { class: 'card chart-card' });
     const drawChart = () => {
       const metricName = { visitors: 'Visitors', visits: 'Visits', pageviews: 'Total pageviews' };
+      if (!metricName[state.metric]) state.metric = 'visitors'; // rates and times are charted on Simple only
       chartCard.replaceChildren(
         h('h3', {}, metricName[state.metric] + (d.bucket < DAY ? ' per hour' : ' per day'), h('span', { class: 'spacer' }),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Metric' }, Object.entries(metricName).map(([k, nm]) =>
@@ -463,9 +464,9 @@ async function viewSimple(main) {
       ['visitors', 'Unique visitors', s.visitors, p.visitors, n],
       ['visits', 'Visits', s.visits, p.visits, n],
       ['pageviews', 'Total pageviews', s.pageviews, p.pageviews, n],
-      [null, 'Views per visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
-      [null, 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
-      [null, 'Visit duration', s.avg_time / 1000, p.avg_time / 1000, dur],
+      ['vpv', 'Views per visit', s.visits ? s.pageviews / s.visits : 0, p.visits ? p.pageviews / p.visits : 0, (x) => (Math.round(x * 10) / 10).toString()],
+      ['bounce_rate', 'Bounce rate', pct(s.bounces, s.visits), pct(p.bounces, p.visits), (x) => x + '%', false],
+      ['duration', 'Visit duration', s.avg_time / 1000, p.avg_time / 1000, dur],
     ];
     const chartBox = h('div');
     const statRow = h('div', { class: 'simple-stats' });
@@ -475,7 +476,7 @@ async function viewSimple(main) {
         h('div', { class: 'slabel' }, lbl), h('div', { class: 'svalue' }, f(v)), h('div', { class: 'schg' }, chg(v, prev, upGood) || ' '))));
       chartBox.replaceChildren(lineChart({
         points: fillSeries(d.series, d.bucket, from, to, true), cpoints: cmp && cmp.sameLength ? fillSeries(d.cseries, d.bucket, d.compare.from, d.compare.to) : null,
-        axis: fillSeries([], d.bucket, from, to), name: { visitors: 'Visitors', visits: 'Visits', pageviews: 'Total pageviews' }[state.metric], bucket: d.bucket,
+        axis: fillSeries([], d.bucket, from, to), name: (METRICS[state.metric] || METRICS.visitors)[0], bucket: d.bucket,
         mainLabel: cmp ? cmp.mainLabel : null, cmpLabel: cmp ? cmp.short : null }));
     };
     draw();
@@ -523,27 +524,36 @@ function fillSeries(rows, bucket, from, to, untilNow = false) {
   for (let t = from; t < last; t = bucket < DAY ? t + bucket : addDays(t, 1)) {
     const b = Math.floor((t + tz) / bucket);
     const r = byB.get(b) || {};
-    out.push({ t, visitors: r.visitors || 0, visits: r.visits || 0, pageviews: r.pageviews || 0 });
+    const visits = r.visits || 0, pageviews = r.pageviews || 0;
+    out.push({ t, visitors: r.visitors || 0, visits, pageviews,
+      vpv: visits ? pageviews / visits : 0, bounce_rate: visits ? pct(r.bounces || 0, visits) : 0, duration: visits ? (r.t || 0) / visits / 1000 : 0 });
   }
   return out;
 }
 
 // Current period as a solid line; optional comparison period as a dashed line behind it,
 // aligned by position (hour 3 vs hour 3, day 2 vs day 2). The x axis always spans the whole range.
+// what each chart metric is called and how its values are written
+const METRICS = {
+  visitors: ['Visitors', (x) => n(x)], visits: ['Visits', (x) => n(x)], pageviews: ['Total pageviews', (x) => n(x)],
+  vpv: ['Views per visit', (x) => (Math.round(x * 10) / 10).toString()], bounce_rate: ['Bounce rate', (x) => Math.round(x) + '%'],
+  duration: ['Visit duration', (x) => dur(x)],
+};
 function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel }) {
   const wrap = h('div', { class: 'chart' });
   const W = 1000, H = 240, padL = 40, padR = 10, padT = 12, padB = 26;
   const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over time` + (cpoints ? `, compared with ${cmpLabel}` : '') });
-  const m = state.metric;
+  const m = METRICS[state.metric] ? state.metric : 'visitors';
+  const fmt = METRICS[m][1], counts = ['visitors', 'visits', 'pageviews'].includes(m);
   const N = Math.max(axis.length, 1);
   const cps = cpoints ? cpoints.slice(0, N) : [];
   const max = Math.max(1, ...points.map((p) => p[m]), ...cps.map((p) => p[m]));
-  const step = niceStep(max / 4), top = Math.ceil(max / step) * step;
+  const step = m === 'duration' ? timeStep(max / 4) : niceStep(max / 4), top = Math.ceil(max / step) * step;
   const x = (i) => padL + (N <= 1 ? (W - padL - padR) / 2 : (i / (N - 1)) * (W - padL - padR));
   const y = (v) => padT + (1 - v / top) * (H - padT - padB);
   for (let v = 0; v <= top; v += step) {
     s.append(svg('line', { class: 'gridline', x1: padL, x2: W - padR, y1: y(v), y2: y(v) }));
-    const t = svg('text', { class: 'axis', x: padL - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = compact(v); s.append(t);
+    const t = svg('text', { class: 'axis', x: padL - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = counts ? compact(v) : fmt(v); s.append(t);
   }
   const labelEvery = Math.max(1, Math.ceil(N / 8));
   const tickLabel = (t) => bucket < DAY ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' }) : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -577,9 +587,9 @@ function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel })
     if (p) place(marker, i, p[m], r); else marker.style.display = 'none';
     if (c) place(cmarker, i, c[m], r); else cmarker.style.display = 'none';
     const rows = [];
-    if (p) rows.push(h('div', { class: 'tip-row' }, h('b', {}, n(p[m])), h('span', {}, h('span', { class: 'key' }), when(p.t))));
+    if (p) rows.push(h('div', { class: 'tip-row' }, h('b', {}, fmt(p[m])), h('span', {}, h('span', { class: 'key' }), when(p.t))));
     else rows.push(h('div', { class: 'tip-row muted' }, h('b', {}, '–'), h('span', {}, h('span', { class: 'key' }), when(axis[i].t) + ' (not yet)')));
-    if (c) rows.push(h('div', { class: 'tip-row' }, h('b', {}, n(c[m])), h('span', {}, h('span', { class: 'key cmp' }), when(c.t))));
+    if (c) rows.push(h('div', { class: 'tip-row' }, h('b', {}, fmt(c[m])), h('span', {}, h('span', { class: 'key cmp' }), when(c.t))));
     showTip(e.clientX, r.top + (y(p ? p[m] : c ? c[m] : 0) / H) * r.height, ...rows, h('div', { class: 'muted' }, name));
   };
   s.addEventListener('pointermove', move);
@@ -588,9 +598,10 @@ function lineChart({ points, cpoints, axis, name, bucket, mainLabel, cmpLabel })
   // table view for screen readers / exact numbers
   const table = h('details', { class: 'small muted', style: 'margin-top:6px' }, h('summary', {}, 'Show as table'),
     h('table', { class: 'data' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Visitors'), h('th', {}, 'Visits'), h('th', {}, 'Total pageviews'),
-      cps.length ? h('th', {}, name + ' · ' + cmpLabel) : null)),
+      counts ? null : h('th', {}, name), cps.length ? h('th', {}, name + ' · ' + cmpLabel) : null)),
       h('tbody', {}, axis.map((a, i) => { const p = points[i]; return h('tr', {}, h('td', {}, tickLabel(a.t)), h('td', {}, p ? n(p.visitors) : '–'), h('td', {}, p ? n(p.visits) : '–'),
-        h('td', {}, p ? n(p.pageviews) : '–'), cps.length ? h('td', {}, cps[i] ? n(cps[i][m]) : '–') : null); }))));
+        h('td', {}, p ? n(p.pageviews) : '–'), counts ? null : h('td', {}, p ? fmt(p[m]) : '–'),
+        cps.length ? h('td', {}, cps[i] ? fmt(cps[i][m]) : '–') : null); }))));
   wrap.append(legend || '', s, marker, cmarker, table);
   return wrap;
 }
@@ -677,6 +688,8 @@ function niceStep(raw) {
   const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 }
+// axis steps for times in seconds: 10s, 15s, 30s, 1m, 2m, 5m, …
+const timeStep = (raw) => [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find((x) => x >= raw) || 7200;
 const compact = (v) => (v >= 1e6 ? +(v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? +(v / 1e3).toFixed(1) + 'k' : n(v));
 
 // ------------------------------------------------------------------ world map
