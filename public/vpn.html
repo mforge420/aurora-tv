@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080d">
+<title>Lumora TV · VPN</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root { --bg:#07080d; --s:rgba(255,255,255,.05); --s2:rgba(255,255,255,.09); --line:rgba(255,255,255,.1); --t:#eef0f8; --m:#8a8fa6; --a:#8b9cff; --grad:linear-gradient(120deg,#5eead4,#8b9cff 50%,#e48cf7); --err:#ff8b96; --ok:#4ade80; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background: radial-gradient(circle at 20% 0%, rgba(139,156,255,.25), transparent 50%), radial-gradient(circle at 100% 100%, rgba(94,234,212,.15), transparent 50%), var(--bg); color:var(--t); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
+  main { max-width: 440px; margin: 0 auto; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom: 22px; }
+  header img { width:44px; height:44px; }
+  h1 { font-size: 22px; margin:0; letter-spacing:-.02em; } header p { margin:2px 0 0; color:var(--m); font-size:14px; }
+  label { display:block; margin-bottom: 14px; } label > span { display:block; font-size:13px; font-weight:600; color:#c3c7d6; margin-bottom:6px; }
+  input, textarea { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--s); color:var(--t); font: 16px inherit; font-family:inherit; }
+  input { height:50px; }
+  textarea { min-height: 220px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+  input:focus, textarea:focus { outline:none; border-color:var(--a); box-shadow:0 0 0 3px rgba(139,156,255,.25); }
+  small { color:var(--m); font-size:12px; }
+  .pin input { letter-spacing: .4em; font-weight:700; font-size: 20px; text-align:center; }
+  .file { display:flex; align-items:center; justify-content:center; height:50px; border-radius:12px; border:1px dashed var(--line); background:var(--s); color:var(--t); font-weight:600; margin-bottom: 10px; }
+  .or { text-align:center; color:var(--m); font-size:13px; margin: 6px 0 10px; }
+  button.go { width:100%; height:54px; border:0; border-radius:14px; background:var(--grad); color:#0a0b14; font: 700 17px inherit; font-family:inherit; margin-top: 6px; }
+  button.go:disabled { opacity:.6; }
+  .status { margin-top:16px; min-height: 24px; font-size:15px; text-align:center; }
+  .status.err { color: var(--err); } .status.ok { color: var(--ok); font-weight:600; }
+  .note { margin-top: 26px; color: var(--m); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icon.svg" alt=""><div><h1>WireGuard VPN</h1><p>Send your VPN config to the TV.</p></div></header>
+  <form id="f" autocomplete="off">
+    <label class="file">Choose a .conf file<input id="file" type="file" accept=".conf,.txt,text/plain" hidden></label>
+    <div class="or">or paste it below</div>
+    <label><span>WireGuard config</span><textarea id="conf" spellcheck="false" autocapitalize="off" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = 10.0.0.2/32&#10;DNS = 10.0.0.1&#10;&#10;[Peer]&#10;PublicKey = …&#10;AllowedIPs = 0.0.0.0/0&#10;Endpoint = vpn.example.com:51820"></textarea>
+      <small>Download it from your VPN provider's website (often under “WireGuard configuration” or “manual setup”).</small></label>
+    <label class="pin"><span>Code shown on the TV</span><input id="pin" inputmode="numeric" maxlength="4" placeholder="····"></label>
+    <button class="go" id="go" type="submit">Send to TV</button>
+    <div class="status" id="st"></div>
+  </form>
+  <p class="note">The config goes straight to your TV over your home Wi-Fi. It is kept only on the TV, inside the Lumora app.</p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const pin = new URLSearchParams(location.search).get('pin');
+  if (pin) $('pin').value = pin;
+  $('file').onchange = async () => {
+    const f = $('file').files[0]; if (!f) return;
+    $('conf').value = await f.text();
+    $('file').parentNode.firstChild.textContent = f.name;
+  };
+  $('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const st = $('st'), go = $('go');
+    const conf = $('conf').value.trim();
+    if (!conf) { st.className = 'status err'; st.textContent = 'Choose a file or paste the config first'; return; }
+    go.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
+    try {
+      const r = await fetch('/vpn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('pin').value.trim(), conf }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'The TV did not accept it');
+      st.className = 'status ok'; st.textContent = '✓ Sent. Check your TV.';
+      $('conf').value = '';
+    } catch (er) { st.className = 'status err'; st.textContent = er.message; }
+    go.disabled = false;
+  };
+</script>
+</body>
+</html>

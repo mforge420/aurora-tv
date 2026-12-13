@@ -1,11 +1,9 @@
 {
-    "versionCode": 40,
-    "versionName": "1.0.39",
+    "versionCode": 41,
+    "versionName": "1.0.40",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "Movie and series pages show IMDb, Rotten Tomatoes (critics and audience), Metacritic and Letterboxd scores",
-        "Scores come from your Lumora website (Settings \u2192 ratings keys); the TV must be linked to the website",
-        "Posters show the Rotten Tomatoes score once a title has been opened",
-        "Placeholder ratings (a 10 / 5-star score providers use for \"no rating\") are no longer shown"
+        "New: built-in WireGuard VPN (Settings \u2192 VPN). Choose which playlists use it; other playlists and other apps connect normally",
+        "Add your WireGuard config from your phone: scan the QR code and send the .conf file from your VPN provider"
     ]
 }

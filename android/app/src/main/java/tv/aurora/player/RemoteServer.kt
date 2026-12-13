@@ -22,6 +22,7 @@ import kotlin.concurrent.thread
 class RemoteServer(
     private val asset: (String) -> ByteArray?,   // loads bundled page files
     private val onAdd: (JSONObject) -> Unit,      // forwards a submitted playlist to the UI
+    private val onVpn: (String) -> String? = { "Not available" },   // stores a WireGuard config natively; returns an error or null
 ) {
     @Volatile var pin: String = ""; private set
     @Volatile var port: Int = 0; private set
@@ -76,6 +77,21 @@ class RemoteServer(
                     respond(sock, 200, "text/html; charset=utf-8", asset("remote.html") ?: "Missing page".toByteArray())
                 method == "GET" && path == "/icon.svg" ->
                     respond(sock, 200, "image/svg+xml", asset("icons/icon.svg") ?: ByteArray(0))
+                method == "GET" && path == "/vpn" ->
+                    respond(sock, 200, "text/html; charset=utf-8", asset("vpn.html") ?: "Missing page".toByteArray())
+                method == "POST" && path == "/vpn" -> {
+                    val j = try { JSONObject(String(body, Charsets.UTF_8)) } catch (e: Exception) { null }
+                    when {
+                        j == null -> respond(sock, 400, "application/json", """{"error":"Invalid request"}""".toByteArray())
+                        failedPins >= 10 -> respond(sock, 429, "application/json", """{"error":"Too many wrong codes. Reopen the VPN page on the TV."}""".toByteArray())
+                        j.optString("pin") != pin -> { failedPins++; respond(sock, 403, "application/json", """{"error":"Wrong code. Check the 4-digit code on the TV."}""".toByteArray()) }
+                        else -> {
+                            val err = onVpn(j.optString("conf"))
+                            respond(sock, if (err == null) 200 else 400, "application/json",
+                                (if (err == null) JSONObject().put("ok", true) else JSONObject().put("error", err)).toString().toByteArray())
+                        }
+                    }
+                }
                 method == "GET" && path == "/status" -> respond(sock, 200, "application/json", lastResult.toByteArray())
                 method == "POST" && path == "/add" -> {
                     val j = try { JSONObject(String(body, Charsets.UTF_8)) } catch (e: Exception) { null }

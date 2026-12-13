@@ -7,9 +7,11 @@ import { nav } from '../nav.js';
 import { isNative, nativeApi } from '../native.js';
 import { currentVersion, manualCheck } from '../updater.js';
 import { remote } from '../remote.js';
+import { vpn } from '../vpn.js';
+import { onNative } from '../native.js';
 
 const SECTIONS = [
-  ['playlists', 'Playlists', 'list'], ['remote', 'Remote management', 'server'], ['appearance', 'Appearance', 'sparkle'], ['player', 'Playback', 'play'],
+  ['playlists', 'Playlists', 'list'], ['remote', 'Remote management', 'server'], ...(vpn.available ? [['vpn', 'VPN', 'shield']] : []), ['appearance', 'Appearance', 'sparkle'], ['player', 'Playback', 'play'],
   ['guide', 'TV Guide', 'guide'], ['groups', 'Groups & parental', 'lock'], ['backup', 'Backup', 'upload'], ['about', 'About', 'info'],
 ];
 const ACCENTS = [['aurora', 'Aurora'], ['ocean', 'Ocean'], ['emerald', 'Emerald'], ['sunset', 'Sunset'], ['rose', 'Rose'], ['mono', 'Mono']];
@@ -63,7 +65,7 @@ export default function settingsView(root, { go }) {
             h('b', s.name), h('small.muted', s.type === 'xtream' ? `Xtream · ${s.server}` : s.local ? 'Local file' : s.url),
             h('div.src-stats', h('span', `${c.live.toLocaleString()} channels`), h('span', `${c.movies.toLocaleString()} movies`), h('span', `${c.series.toLocaleString()} series`),
               h('span', `${lib.maxStreams(s)} screen${lib.maxStreams(s) > 1 ? 's' : ''} at once`),
-              h('span', `Updated ${ago(s.updated)}`), exp && h('span', `Expires ${exp}`), s.remoteId && h('span.managed', 'Managed online'), s.remoteId && (s.hidden?.live?.length || s.hidden?.movies?.length || s.hidden?.series?.length) && h('span', `${(s.hidden.live?.length || 0) + (s.hidden.movies?.length || 0) + (s.hidden.series?.length || 0)} categories hidden online`)),
+              h('span', `Updated ${ago(s.updated)}`), exp && h('span', `Expires ${exp}`), s.remoteId && h('span.managed', 'Managed online'), vpn.uses(s) && h('span.managed', 'VPN'), s.remoteId && (s.hidden?.live?.length || s.hidden?.movies?.length || s.hidden?.series?.length) && h('span', `${(s.hidden.live?.length || 0) + (s.hidden.movies?.length || 0) + (s.hidden.series?.length || 0)} categories hidden online`)),
             h('div.src-stats', h('span', s.epgUrl ? `Guide: ${s.epgCount ? s.epgCount.toLocaleString() + ' channels · ' : ''}${ago(s.epgUpdated)}` : 'No guide URL'), s.epgError && h('span.err', 'Guide error: ' + s.epgError))),
           h('div.src-actions',
             lib.sources.length > 1 && (lib.activeId() === s.id
@@ -109,6 +111,36 @@ export default function settingsView(root, { go }) {
           h('small.muted', 'The code changes every 15 minutes. This screen updates by itself once paired.')),
         st.error ? h('p.form-status.error', st.error) : null,
         row('Not now', 'You can turn this on again anytime', h('button.btn.ghost', { onclick: () => { remote.disable(); draw(); }, html: icon('x') + '<span>Cancel pairing</span>' }))];
+    },
+    vpn: () => {
+      const st = vpn.refresh();
+      const bytes = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(0) + ' MB' : Math.round((n || 0) / 1024) + ' KB';
+      const used = lib.sources.filter((s) => vpn.uses(s));
+      let line, action = null;
+      if (!st.configured) line = 'No VPN config yet. Add your WireGuard config from your phone to start.';
+      else if (st.state === 'on') {
+        const hs = st.handshake ? Math.round((Date.now() - st.handshake) / 1000) : null;
+        line = `Connected to ${st.endpoint || 'the VPN'}` + (hs != null ? ` · last contact ${hs < 120 ? hs + ' s' : Math.round(hs / 60) + ' min'} ago` : ' · waiting for the server to answer') + ` · ↓ ${bytes(st.rx)} ↑ ${bytes(st.tx)}`;
+      } else if (st.state === 'connecting') line = 'Connecting…';
+      else if (st.state === 'permission') { line = 'Android needs your permission to start the VPN.'; action = h('button.btn.primary', { onclick: () => vpn.allow(), html: icon('check') + '<span>Allow VPN</span>' }); }
+      else if (st.state === 'error') { line = 'VPN problem: ' + (st.error || 'it could not connect'); action = h('button.btn.primary', { onclick: () => vpn.reconnect(), html: icon('refresh') + '<span>Try again</span>' }); }
+      else line = used.length ? 'Off' : 'Not in use. Turn on “Use VPN” for a playlist below.';
+      return [
+        h('h2', 'VPN (WireGuard)'),
+        h('p.muted', 'Send chosen playlists through your WireGuard VPN, for example when your internet provider blocks or slows them. Only Lumora uses this VPN: other apps on this device are not affected, and playlists without “Use VPN” connect normally.'),
+        h('div.remote-paired', h('span.remote-ok', { html: icon(st.state === 'on' ? 'check' : 'shield') }), h('div', h('b', st.configured ? `WireGuard · ${st.endpoint || 'config saved'}` : 'Not set up'), h('small.muted', line))),
+        action && row('', null, action),
+        row(st.configured ? 'Replace VPN config' : 'Add VPN config', 'Send the WireGuard .conf file from your VPN provider using your phone', h('button.btn' + (st.configured ? '.ghost' : '.primary'), { onclick: phoneConfig, html: icon('link') + '<span>From phone</span>' })),
+        h('h3', 'Use VPN for'),
+        ...(lib.sources.length ? lib.sources.map((s) => row(s.name, s.type === 'xtream' ? s.server : (s.local ? 'Local file' : s.url),
+          (() => { const b = h('button.switch' + (vpn.uses(s) ? '.on' : ''), { role: 'switch', 'aria-checked': String(vpn.uses(s)), onclick: () => {
+            const on = !vpn.uses(s); vpn.set(s, on); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+            if (on && !vpn.status.configured) toast('Add your VPN config first: this playlist will use the VPN once it is set up', { icon: 'shield' });
+          } }, h('i')); return b; })())) : [h('p.muted', 'No playlists yet')]),
+        st.configured && h('h3', 'Manage'),
+        st.configured && row('Reconnect', 'Restart the VPN connection', h('button.btn.ghost', { onclick: () => { vpn.reconnect(); toast('Reconnecting…', { icon: 'refresh' }); }, html: icon('refresh') + '<span>Reconnect</span>' })),
+        st.configured && row('Remove VPN config', 'Deletes the WireGuard config from this device', h('button.btn.danger', { onclick: async () => { if (await confirmDialog('Remove the VPN config?', 'Playlists marked “Use VPN” will connect normally until you add a config again.', { ok: 'Remove', danger: true })) { vpn.clear(); setTimeout(draw, 300); } }, html: icon('trash') + '<span>Remove</span>' })),
+      ];
     },
     appearance: () => [
       h('h2', 'Appearance'),
@@ -172,6 +204,32 @@ export default function settingsView(root, { go }) {
     ],
   };
 
+  // QR code to a page on this TV where the phone sends the WireGuard config (straight to the app, not to the page)
+  async function phoneConfig() {
+    let info;
+    try { info = JSON.parse(nativeApi.remoteStart()); } catch { info = { error: 'Not available' }; }
+    if (info.error) return toast(info.error, { type: 'error' });
+    const link = `${info.url}vpn?pin=${info.pin}`;
+    const qrBox = h('div.qr');
+    const startedAt = vpn.status.configuredAt || 0;
+    const m = modal([h('h2', 'Send your VPN config'),
+      h('div.phone-grid', qrBox, h('div.phone-steps',
+        h('ol', h('li', 'Connect your phone to the same Wi-Fi as this TV'), h('li', 'Scan the code with your camera'), h('li', 'Choose the WireGuard .conf file (or paste it) and tap ', h('b', 'Send to TV'))),
+        h('p.muted.small', 'Or open ', h('b.mono', info.url + 'vpn'), ' and enter code'),
+        h('div.phone-pin', info.pin))),
+      h('div.row.end', h('button.btn.ghost', { onclick: () => m.close() }, 'Close'))], { onClose: () => { off(); try { nativeApi.remoteStop(); } catch {} } });
+    const off = onNative((type, data) => {
+      if (type !== 'vpn') return;
+      let d; try { d = JSON.parse(data); } catch { return; }
+      if (d.configured && (d.configuredAt || 0) > startedAt) { m.close(); toast('VPN config received', { type: 'ok', icon: 'shield' }); draw(); }
+    });
+    try {
+      if (!window.qrcode) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/vendor/qrcode.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+      const qr = window.qrcode(0, 'M'); qr.addData(link); qr.make();
+      qrBox.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+    } catch { qrBox.textContent = info.url + 'vpn'; }
+  }
+
   function editEpg(s) {
     const i = h('input.text', { value: s.epgUrl || '', placeholder: 'https://…/epg.xml.gz', 'data-enter': 'nav' });
     const m = modal([h('h2', 'Guide (XMLTV) URL'), h('p.muted', s.name), i, h('div.row.end', h('button.btn.ghost', { onclick: () => m.close() }, 'Cancel'), h('button.btn.primary', { onclick: async () => { s.epgUrl = i.value.trim(); s.epgUpdated = 0; lib.saveSources(); m.close(); toast('Updating guide…', { icon: 'guide' }); await lib.refreshEpg(true); draw(); } }, 'Save'))], { className: 'small' });
@@ -217,5 +275,7 @@ export default function settingsView(root, { go }) {
   draw();
   const off = lib.on('change', () => { if (sec === 'playlists') draw(); });
   const offRemote = remote.on('status', () => { if (sec === 'remote' && document.activeElement?.tagName !== 'INPUT') draw(); });
-  return { focus: () => nav.focus(side.querySelector('.active')), destroy: () => { off(); offRemote(); }, back: () => { if (content.contains(document.activeElement)) { side.querySelector('.active')?.focus(); return true; } return false; } };
+  const offVpn = vpn.on('status', () => { if (sec === 'vpn' && !document.querySelector('.modal')) draw(); });
+  const vpnTick = setInterval(() => { if (sec === 'vpn' && vpn.status.state === 'on' && !document.querySelector('.modal')) draw(); }, 5000);
+  return { focus: () => nav.focus(side.querySelector('.active')), destroy: () => { off(); offRemote(); offVpn(); clearInterval(vpnTick); }, back: () => { if (content.contains(document.activeElement)) { side.querySelector('.active')?.focus(); return true; } return false; } };
 }

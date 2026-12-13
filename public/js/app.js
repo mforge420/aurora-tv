@@ -8,6 +8,7 @@ import { icon, toast, confirmDialog, choose } from './ui.js';
 import { isNative, nativeApi } from './native.js';
 import { autoCheck } from './updater.js';
 import { remote } from './remote.js';
+import { vpn } from './vpn.js';
 
 const VIEWS = {
   live: { label: 'Live TV', icon: 'live', load: () => import('./views/live.js') },
@@ -137,6 +138,7 @@ async function boot() {
   navigator.storage?.persist?.().catch(() => {});
   await detectProxy();
   await lib.init();
+  vpn.sync();
   lib.on('epg-status', (s) => {
     const el = document.getElementById('epgstatus');
     if (!el) return;

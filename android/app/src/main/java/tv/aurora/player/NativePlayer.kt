@@ -139,8 +139,8 @@ class NativePlayer(
         val ua = r.optString("ua").ifBlank { LocalServer.DEFAULT_UA }
         val headers = mutableMapOf<String, String>()
         r.optString("ref").takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
-        val ds = OkHttpDataSource.Factory(LocalServer.media).setUserAgent(ua).setDefaultRequestProperties(headers)
         val url = r.getString("url")
+        val ds = OkHttpDataSource.Factory(LocalServer.client(url, forMedia = true)).setUserAgent(ua).setDefaultRequestProperties(headers)
         return if (kind == "hls") {
             HlsMediaSource.Factory(ds).setAllowChunklessPreparation(true)
                 .createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())

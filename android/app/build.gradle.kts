@@ -20,8 +20,8 @@ android {
         applicationId = "app.lumoratv.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.0.39"
+        versionCode = 41
+        versionName = "1.0.40"
     }
 
     signingConfigs {
@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Built-in WireGuard VPN (only for playlists marked "Use VPN")
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
 }
 
 // ./gradlew publishApk → builds, copies the APK to android/LumoraTV-1.0.0.apk (the

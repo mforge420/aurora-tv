@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var server: LocalServer
     private lateinit var updater: Updater
     private val remote by lazy {
-        RemoteServer({ name -> runCatching { assets.open("www/$name").use { it.readBytes() } }.getOrNull() }) { j -> emitToWeb("remote-add", j.toString()) }
+        RemoteServer({ name -> runCatching { assets.open("www/$name").use { it.readBytes() } }.getOrNull() }, { j -> emitToWeb("remote-add", j.toString()) }) { conf -> Vpn.setConfig(conf) }
     }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var rectAnim: ValueAnimator? = null
@@ -100,6 +100,9 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         goImmersive()
         server = LocalServer(applicationContext)
+        Vpn.onChange = { runOnUiThread { emitToWeb("vpn", Vpn.status()) } }
+        Vpn.askPermission = { runOnUiThread { askVpnPermission() } }
+        Vpn.init(applicationContext)
         updater = Updater(this) { data -> emitToWeb("update", data) }
 
         root = FrameLayout(this).apply { background = backdrop("azure") }
@@ -344,6 +347,13 @@ class MainActivity : ComponentActivity() {
             return JSONObject().put("url", "http://$ip:$port/").put("pin", remote.pin).toString()
         }
         @JavascriptInterface fun remoteStop() { remote.stop() }
+
+        // ---- built-in WireGuard VPN (the config itself never comes to the page)
+        @JavascriptInterface fun vpnStatus(): String = Vpn.status()
+        @JavascriptInterface fun vpnSetHosts(json: String) = Vpn.setHosts(json)
+        @JavascriptInterface fun vpnClear() = Vpn.clear()
+        @JavascriptInterface fun vpnReconnect() = Vpn.reconnect()
+        @JavascriptInterface fun vpnAllow() = runOnUiThread { askVpnPermission() }
         @JavascriptInterface fun remoteResult(json: String) { remote.lastResult = json }
 
         // ---- in-app updates
@@ -367,6 +377,17 @@ class MainActivity : ComponentActivity() {
                 File(dir, name).writeText(content); File(dir, name).absolutePath
             }
         } catch (e: Exception) { "" }
+    }
+
+    // ------------------------------------------------------------------ VPN permission
+    private val vpnPrompt = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        Vpn.permissionResult(it.resultCode == RESULT_OK || Vpn.permitted())
+    }
+    private fun askVpnPermission() {
+        val intent = try { android.net.VpnService.prepare(this) } catch (e: Exception) { null }
+        if (intent == null) { Vpn.permissionResult(Vpn.permitted()); return }
+        try { vpnPrompt.launch(intent) }
+        catch (e: Exception) { Vpn.permissionResult(false) }   // some TV boxes have no VPN prompt at all
     }
 
     // ------------------------------------------------------------------ lifecycle

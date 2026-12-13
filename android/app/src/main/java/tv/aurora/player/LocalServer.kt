@@ -38,10 +38,27 @@ class LocalServer(private val context: Context) {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            // a VPN playlist's request that was sent on to another server: that server uses the VPN too
+            .addInterceptor { chain ->
+                val r = chain.proceed(chain.request())
+                if (Vpn.wants(chain.request().url.host)) {
+                    var x: okhttp3.Response? = r
+                    while (x != null) { Vpn.learn(x.request.url.host); x = x.priorResponse }
+                }
+                r
+            }
             .build()
 
         /** Same connection pool, but a short read timeout so stalled streams fail fast and reconnect. */
         val media: OkHttpClient by lazy { http.newBuilder().cache(null).readTimeout(20, TimeUnit.SECONDS).build() }
+
+        /** Same clients with sockets that skip the VPN tunnel (playlists without "Use VPN") */
+        private val httpDirect: OkHttpClient by lazy { http.newBuilder().socketFactory(Vpn.DirectSockets).build() }
+        private val mediaDirect: OkHttpClient by lazy { media.newBuilder().socketFactory(Vpn.DirectSockets).build() }
+
+        /** The client for this url: through the VPN only for playlists that use it. */
+        fun client(url: String, forMedia: Boolean): OkHttpClient =
+            if (Vpn.bypass(url)) (if (forMedia) mediaDirect else httpDirect) else (if (forMedia) media else http)
 
         private val MIME = mapOf(
             "html" to "text/html", "js" to "text/javascript", "mjs" to "text/javascript",
@@ -96,7 +113,7 @@ class LocalServer(private val context: Context) {
         ref?.let { b.header("Referer", it) }
         req.requestHeaders.entries.firstOrNull { it.key.equals("range", true) }?.let { b.header("Range", it.value) }
 
-        val resp = http.newCall(b.build()).execute()
+        val resp = client(target, forMedia = rewriteHls).newCall(b.build()).execute()
         val body = resp.body ?: return json(resp.code, "{}")
         val ct = resp.header("Content-Type")?.lowercase() ?: ""
         val finalUrl = resp.request.url.toString()
@@ -181,7 +198,8 @@ class LocalServer(private val context: Context) {
 
     private fun rewriteM3u8(text: String, base: String, ua: String?, ref: String?): String {
         val baseUri = java.net.URI(base)
-        fun resolve(u: String) = try { baseUri.resolve(u.trim()).toString() } catch (e: Exception) { u }
+        val viaVpn = Vpn.wants(baseUri.host)
+        fun resolve(u: String) = try { baseUri.resolve(u.trim()).toString().also { if (viaVpn) Vpn.learn(java.net.URI(it).host) } } catch (e: Exception) { u }
         fun prox(u: String): String {
             val sb = StringBuilder("/api/stream?url=").append(enc(resolve(u)))
             ua?.let { sb.append("&ua=").append(enc(it)) }
