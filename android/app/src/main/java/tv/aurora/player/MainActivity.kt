@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var server: LocalServer
     private lateinit var updater: Updater
     private val remote by lazy {
-        RemoteServer({ name -> runCatching { assets.open("www/$name").use { it.readBytes() } }.getOrNull() }, { j -> emitToWeb("remote-add", j.toString()) }) { conf -> Vpn.setConfig(conf) }
+        RemoteServer({ name -> runCatching { assets.open("www/$name").use { it.readBytes() } }.getOrNull() }, { j -> emitToWeb("remote-add", j.toString()) }) { conf, key -> Vpn.setConfig(conf, key) }
     }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var rectAnim: ValueAnimator? = null

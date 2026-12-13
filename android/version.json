@@ -1,9 +1,10 @@
 {
-    "versionCode": 41,
-    "versionName": "1.0.40",
+    "versionCode": 42,
+    "versionName": "1.0.41",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "New: built-in WireGuard VPN (Settings \u2192 VPN). Choose which playlists use it; other playlists and other apps connect normally",
-        "Add your WireGuard config from your phone: scan the QR code and send the .conf file from your VPN provider"
+        "VPN: a separate Private key box on the phone page, for Surfshark and other providers that leave it out of the config file",
+        "VPN: clearer messages when a config can't be used, and keys damaged by copying are repaired",
+        "New: built-in WireGuard VPN (Settings \u2192 VPN). Choose which playlists use it; other playlists and other apps connect normally"
     ]
 }

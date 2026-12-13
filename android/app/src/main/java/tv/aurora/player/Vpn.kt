@@ -5,6 +5,7 @@ import android.net.VpnService
 import android.util.Log
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,11 +70,13 @@ object Vpn {
     val configured get() = prefs.getString("conf", null) != null
 
     /** Validates and stores a WireGuard config; returns an error message, or null when it's fine. */
-    fun setConfig(text: String): String? {
-        val t = text.trim()
+    fun setConfig(text: String, privateKey: String = ""): String? {
+        var t = tidy(text)
         if (!t.contains("[Interface]", true) || !t.contains("[Peer]", true))
             return "This doesn't look like a WireGuard config (it needs [Interface] and [Peer] sections)"
-        val cfg = try { parse(t) } catch (e: Exception) { return "The config couldn't be read: ${e.message ?: e.javaClass.simpleName}" }
+        if (privateKey.isNotBlank()) t = withPrivateKey(t, privateKey)
+        val cfg = try { parse(t) } catch (e: BadConfigException) { return explain(e) }
+                  catch (e: Exception) { return "The config couldn't be read: ${e.message ?: e.javaClass.simpleName}" }
         if (cfg.peers.isEmpty() || cfg.peers.none { it.endpoint.isPresent }) return "The config has no server (Endpoint) in its [Peer] section"
         prefs.edit().putString("conf", t).putLong("at", System.currentTimeMillis()).apply()
         error = ""
@@ -96,6 +99,48 @@ object Vpn {
         hosts.clear(); hosts.addAll(next); learned.clear()
         prefs.edit().putStringSet("hosts", next).apply()
         apply()
+    }
+
+    // ------------------------------------------------------------------ config clean-up
+    private val keyNames = setOf("privatekey", "publickey", "presharedkey")
+
+    /** Fixes what copying often does to a config: invisible characters, spaces inside keys, URL-safe or hex keys, lost padding. */
+    private fun tidy(text: String): String = text
+        .replace('\u00A0', ' ').replace(Regex("[\u200B-\u200D\u2060\uFEFF]"), "")
+        .lines().joinToString("\n") { l ->
+            val name = l.substringBefore('=').trim()
+            if (name.lowercase() in keyNames && l.contains('=')) "$name = ${tidyKey(l.substringAfter('='))}" else l.trimEnd()
+        }.trim()
+
+    private fun tidyKey(raw: String): String {
+        var v = raw.replace(Regex("\\s"), "").removeSurrounding("\"").replace('-', '+').replace('_', '/')
+        if (v.matches(Regex("[0-9a-fA-F]{64}")))
+            v = android.util.Base64.encodeToString(v.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), android.util.Base64.NO_WRAP)
+        if (v.length == 43 && !v.endsWith("=")) v += "="
+        return v
+    }
+
+    /** Puts the private key in [Interface], replacing an empty or placeholder one. */
+    private fun withPrivateKey(text: String, key: String): String {
+        val lines = text.lines().filterNot { it.substringBefore('=').trim().equals("PrivateKey", true) }.toMutableList()
+        val i = lines.indexOfFirst { it.trim().equals("[Interface]", true) }
+        lines.add(i + 1, "PrivateKey = ${tidyKey(key)}")
+        return lines.joinToString("\n")
+    }
+
+    /** A clear message for a config the WireGuard library rejects (never including the key itself). */
+    private fun explain(e: BadConfigException): String {
+        val where = e.location.getName().ifEmpty { "a line" }
+        val section = "[${e.section.getName()}]"
+        return when (e.location) {
+            BadConfigException.Location.PRIVATE_KEY ->
+                "The PrivateKey in $section is missing or isn't a valid key. Some providers (Surfshark, for example) don't put it in the file: fill in the Private key box with the private key you saved when you generated your key pair."
+            BadConfigException.Location.PUBLIC_KEY ->
+                "The PublicKey in $section isn't a valid key (it should be 44 characters ending in =). Download the config again."
+            BadConfigException.Location.PRE_SHARED_KEY ->
+                "The PresharedKey in $section isn't a valid key. Download the config again."
+            else -> "$where in $section isn't valid (${e.reason.name.lowercase().replace('_', ' ')}). Download the config again."
+        }
     }
 
     /** Only this app goes through the tunnel, whatever the config says about applications. */

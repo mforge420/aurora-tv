@@ -38,6 +38,8 @@
     <div class="or">or paste it below</div>
     <label><span>WireGuard config</span><textarea id="conf" spellcheck="false" autocapitalize="off" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = 10.0.0.2/32&#10;DNS = 10.0.0.1&#10;&#10;[Peer]&#10;PublicKey = …&#10;AllowedIPs = 0.0.0.0/0&#10;Endpoint = vpn.example.com:51820"></textarea>
       <small>Download it from your VPN provider's website (often under “WireGuard configuration” or “manual setup”).</small></label>
+    <label><span>Private key (only if the config doesn't include it)</span><input id="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="44 characters ending in =">
+      <small>Surfshark and some other providers leave it out of downloaded files: use the private key you saved when you generated your key pair.</small></label>
     <label class="pin"><span>Code shown on the TV</span><input id="pin" inputmode="numeric" maxlength="4" placeholder="····"></label>
     <button class="go" id="go" type="submit">Send to TV</button>
     <div class="status" id="st"></div>
@@ -60,11 +62,11 @@
     if (!conf) { st.className = 'status err'; st.textContent = 'Choose a file or paste the config first'; return; }
     go.disabled = true; st.className = 'status'; st.textContent = 'Sending…';
     try {
-      const r = await fetch('/vpn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('pin').value.trim(), conf }) });
+      const r = await fetch('/vpn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('pin').value.trim(), conf, key: $('key').value.trim() }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'The TV did not accept it');
       st.className = 'status ok'; st.textContent = '✓ Sent. Check your TV.';
-      $('conf').value = '';
+      $('conf').value = ''; $('key').value = '';
     } catch (er) { st.className = 'status err'; st.textContent = er.message; }
     go.disabled = false;
   };
