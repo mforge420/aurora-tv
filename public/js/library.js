@@ -1,4 +1,5 @@
 import { idb } from './db.js';
+import { itemLang } from './lang.js';
 import { store, Emitter, uid, normName } from './util.js';
 import { settings } from './settings.js';
 import { fetchText, fetchRemote, hasProxy } from './net.js';
@@ -235,6 +236,10 @@ class Library extends Emitter {
     this.byId.clear();
     const lg = new Map(), mg = new Map(), sg = new Map();
     const multi = this.sources.length > 1;
+    // movies & series in other languages than the chosen one are left out (untagged ones always stay)
+    const want = settings.get('vodLang') || '';
+    const langs = new Map();
+    const keep = (m) => { const l = itemLang(m); if (l) langs.set(l, (langs.get(l) || 0) + 1); return !want || !l || l === want; };
     for (const s of this.activeSources()) {
       const c = s._cat; if (!c) continue;
       // categories hidden for this playlist on the website
@@ -251,13 +256,14 @@ class Library extends Emitter {
         if (hidden.has(ch.group) || hl.has(ch.group)) continue;
         this.live.push(ch); lg.set(ch.group, (lg.get(ch.group) || 0) + 1);
       }
-      for (const m of c.movies) { this.byId.set(m.id, m); if (hidden.has(m.group) || hm.has(m.group)) continue; this.movies.push(m); mg.set(m.group, (mg.get(m.group) || 0) + 1); }
-      for (const m of c.series) { this.byId.set(m.id, m); if (hidden.has(m.group) || hs.has(m.group)) continue; this.series.push(m); sg.set(m.group, (sg.get(m.group) || 0) + 1); }
+      for (const m of c.movies) { this.byId.set(m.id, m); if (hidden.has(m.group) || hm.has(m.group) || !keep(m)) continue; this.movies.push(m); mg.set(m.group, (mg.get(m.group) || 0) + 1); }
+      for (const m of c.series) { this.byId.set(m.id, m); if (hidden.has(m.group) || hs.has(m.group) || !keep(m)) continue; this.series.push(m); sg.set(m.group, (sg.get(m.group) || 0) + 1); }
     }
     const toList = (m) => [...m].filter(([, n]) => n > 0).map(([name, count]) => ({ name, count }));
     this.liveGroups = toList(lg);
     this.movieGroups = toList(mg);
     this.seriesGroups = toList(sg);
+    this.vodLangs = [...langs].sort((a, b) => b[1] - a[1]);   // languages found, most titles first
     this.#indexAll();
     if (vodOnly) { this.emit('vod'); return; } // live lists unchanged: don't disturb the screen
     this.buildEpgIndex();

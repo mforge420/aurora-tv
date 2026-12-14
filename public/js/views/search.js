@@ -4,6 +4,7 @@ import { lib } from '../library.js';
 import { player } from '../player.js';
 import { icon, toast } from '../ui.js';
 import { nav } from '../nav.js';
+import { stripLangTag } from '../lang.js';
 
 export default function searchView(root, { go }) {
   const input = h('input.search-input', { type: 'search', placeholder: 'Search channels, programmes, movies and series…', autocomplete: 'off', spellcheck: false, 'data-enter': 'nav' });
@@ -50,7 +51,7 @@ export default function searchView(root, { go }) {
     })));
     const posterRow = (title, arr, view) => section(title, arr.map((m) => h('button.poster.small', { onclick: () => go(view, { open: m.id }) },
       h('div.art', { style: { background: nameGradient(m.name) } }, h('span.ph', initials(m.name)), (m.logo || m.cover) && h('img', { src: imgUrl(m.logo || m.cover, 342), loading: 'lazy', alt: '', referrerpolicy: 'no-referrer', onload: (e) => e.target.classList.add('ok'), onerror: (e) => e.target.remove() })),
-      h('div.pt', m.name))), 'posters');
+      h('div.pt', stripLangTag(m.name)))), 'posters');
     if (mv.length) results.append(posterRow('Movies', mv, 'movies'));
     if (se.length) results.append(posterRow('Series', se, 'series'));
   }, 180);

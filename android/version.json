@@ -1,10 +1,10 @@
 {
-    "versionCode": 42,
-    "versionName": "1.0.41",
+    "versionCode": 43,
+    "versionName": "1.0.42",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "VPN: a separate Private key box on the phone page, for Surfshark and other providers that leave it out of the config file",
-        "VPN: clearer messages when a config can't be used, and keys damaged by copying are repaired",
-        "New: built-in WireGuard VPN (Settings \u2192 VPN). Choose which playlists use it; other playlists and other apps connect normally"
+        "Movies & series: choose one language (Settings \u2192 Playback \u2192 Movie & series language) to hide the copies labelled in other languages, in search, lists and categories",
+        "Language tags like \"EN - \" are no longer shown in front of movie and series titles",
+        "VPN: a separate Private key box on the phone page, for Surfshark and other providers that leave it out of the config file"
     ]
 }

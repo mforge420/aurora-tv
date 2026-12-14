@@ -1,3 +1,4 @@
+import { stripLangTag } from '../lang.js';
 import { h, esc, fmtDuration, nameGradient, initials, store, debounce, rem } from '../util.js';
 import { imgUrl } from '../util.js';
 import { VList } from '../vlist.js';
@@ -86,7 +87,7 @@ export default function vodView(root, { name, arg }) {
         !isSeries && lib.isWatched(m.id) ? h('span.watched-badge', { html: icon('check') }) : null,
         isSeries && lib.seriesProg[m.id] ? h('span.ep-badge', lib.seriesProg[m.id].label) : null,
         r ? h('span.progress', h('i', { style: { width: (r.pos / r.dur * 100) + '%' } })) : null),
-      h('div.pt', m.name), h('div.ps', [m.year, m.group].filter(Boolean).join(' · ')));
+      h('div.pt', stripLangTag(m.name)), h('div.ps', [m.year, m.group].filter(Boolean).join(' · ')));
     el.__keys = (k) => {
       if (k === 'left' && !hasLeft(el)) { gl.focus(); return true; }
       if (k === 'menu') { lib.toggleFav(m.id); toast(lib.isFav(m.id) ? 'Added to favorites' : 'Removed from favorites', { icon: 'star' }); return true; }

@@ -156,6 +156,7 @@ export default function settingsView(root, { go }) {
       row('Mute previews', null, toggle('previewMuted')),
       row('Resume last channel on start', null, toggle('startOnLastChannel')),
       row('Auto-play next episode', null, toggle('autoplayNextEpisode')),
+      row('Movie & series language', 'Hide titles labelled in other languages (in search, lists and categories). Titles without a language label always show.', select('vodLang', [['', 'All languages'], ...(lib.vodLangs || []).filter(([l]) => l !== settings.get('vodLang')).concat(settings.get('vodLang') ? [[settings.get('vodLang'), 0]] : []).sort((a, b) => b[1] - a[1]).map(([l, n]) => [l, n ? `${l} only · ${n.toLocaleString()} titles` : `${l} only`])], () => lib.rebuildVod())),
       row('Xtream live format', 'HLS works everywhere; MPEG-TS often starts faster', select('xtreamFormat', [['m3u8', 'HLS (.m3u8)'], ['ts', 'MPEG-TS (.ts)']], () => lib.rebuild())),
       row('Low-latency mode', 'Stay closer to the live edge (may rebuffer more)', toggle('lowLatency')),
       row('Buffer size', null, select('bufferSeconds', [[10, '10 seconds'], [30, '30 seconds'], [60, '60 seconds'], [120, '2 minutes']])),
