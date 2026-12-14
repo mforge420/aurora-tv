@@ -29,6 +29,41 @@ enum Lang {
         "JAPANESE": "Japanese", "KOREAN": "Korean", "THAI": "Thai", "VIETNAMESE": "Vietnamese", "FILIPINO": "Filipino", "AFRIKAANS": "Afrikaans",
     ]
 
+    /// Country flags (🇸🇦 = SA): country → language
+    static let flags: [String: String] = [
+        "GB": "English", "US": "English", "CA": "English", "AU": "English", "IE": "English", "NZ": "English",
+        "FR": "French", "BE": "French", "DE": "German", "AT": "German", "CH": "German",
+        "ES": "Spanish", "MX": "Spanish", "AR": "Spanish", "CO": "Spanish", "CL": "Spanish", "PE": "Spanish", "IT": "Italian", "PT": "Portuguese", "BR": "Portuguese",
+        "NL": "Dutch", "TR": "Turkish", "PL": "Polish", "RU": "Russian", "IN": "Hindi", "PK": "Urdu", "BD": "Bengali", "IR": "Persian", "GR": "Greek", "AL": "Albanian",
+        "RO": "Romanian", "HU": "Hungarian", "CZ": "Czech", "SE": "Swedish", "NO": "Norwegian", "DK": "Danish", "FI": "Finnish", "IL": "Hebrew", "UA": "Ukrainian",
+        "CN": "Chinese", "JP": "Japanese", "KR": "Korean", "TH": "Thai", "VN": "Vietnamese", "PH": "Filipino", "ID": "Indonesian", "SO": "Somali",
+        "SA": "Arabic", "EG": "Arabic", "AE": "Arabic", "MA": "Arabic", "DZ": "Arabic", "TN": "Arabic", "IQ": "Arabic", "SY": "Arabic", "LB": "Arabic", "JO": "Arabic",
+        "KW": "Arabic", "QA": "Arabic", "OM": "Arabic", "YE": "Arabic", "LY": "Arabic", "SD": "Arabic", "BH": "Arabic", "PS": "Arabic",
+    ]
+    private static func fromFlag(_ text: String) -> String? {
+        let ri = text.unicodeScalars.filter { (0x1F1E6...0x1F1FF).contains($0.value) }
+        guard ri.count >= 2 else { return nil }
+        let a = ri[ri.startIndex], b = ri[ri.index(after: ri.startIndex)]
+        let cc = String(UnicodeScalar(a.value - 0x1F1E6 + 65)!) + String(UnicodeScalar(b.value - 0x1F1E6 + 65)!)
+        return flags[cc]
+    }
+    /// codes that are also words or numerals at the end of titles ("Rocky VI", "Stephen King's IT")
+    private static let notAtEnd: Set<String> = ["VI", "IT", "ID", "MY", "NO", "SO", "AM", "HE", "PA", "TA", "TE", "EL", "DA", "KO", "JA"]
+    private static let bracketCode = try! NSRegularExpression(pattern: #"[\[(]\s*([A-Z]{2,4})\s*[\])]"#)
+    private static let endCode = try! NSRegularExpression(pattern: #"[\s\-–|]+([A-Z]{2,3})\s*$"#)
+    private static let leadCode = try! NSRegularExpression(pattern: #"^\s*([A-Z]{2,4})\s+\S"#)
+    private static func capture(_ re: NSRegularExpression, _ text: String) -> String? {
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range(at: 1).location != NSNotFound else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+    /// "Elsbeth (AR)", "Elsbeth [FR]", "Elsbeth - AR", "Elsbeth AR"
+    private static func fromMarks(_ text: String) -> String? {
+        if let c = capture(bracketCode, text), let l = codes[c] { return l }
+        if let c = capture(endCode, text), let l = codes[c], !notAtEnd.contains(c) { return l }
+        return nil
+    }
+
     // leading tag: "EN - ", "EN: ", "|EN| ", "[EN] ", "(EN) ", "4K-EN - ", "EN-4K | "
     private static let tag = try! NSRegularExpression(pattern:
         #"^\s*[\[(|]?\s*([A-Za-zÀ-ÿ0-9]{1,8}(?:[-_ ][A-Za-zÀ-ÿ0-9]{1,8}){0,2})\s*[\])|:]\s*|^\s*([A-Za-zÀ-ÿ0-9]{1,8}(?:[-_][A-Za-zÀ-ÿ0-9]{1,8}){0,2})\s+[-–|•]\s+"#)
@@ -59,7 +94,9 @@ enum Lang {
     static func group(_ g: String) -> String {
         lock.lock(); defer { lock.unlock() }
         if let l = groupCache[g] { return l }
-        var l = fromTag(g)?.0 ?? fromWords(g) ?? ""
+        var l = fromTag(g)?.0 ?? fromFlag(g) ?? fromWords(g) ?? ""
+        // a leading code without a separator: "AR NETFLIX", "FR FILMS"
+        if l.isEmpty, let c = capture(leadCode, g), let x = codes[c] { l = x }
         if l.isEmpty, let m = trailing.firstMatch(in: g, range: NSRange(location: 0, length: (g as NSString).length)) {
             l = codes[(g as NSString).substring(with: m.range(at: 1))] ?? ""
         }
@@ -68,7 +105,7 @@ enum Lang {
     }
 
     /// Language of a movie or series: its title's tag first, then its category ("" = unknown)
-    static func of(name: String, group g: String) -> String { fromTag(name)?.0 ?? group(g) }
+    static func of(name: String, group g: String) -> String { fromTag(name)?.0 ?? fromFlag(name) ?? fromMarks(name) ?? group(g) }
 
     /// Title without its language tag ("EN - Breaking Bad" → "Breaking Bad")
     static func strip(_ name: String) -> String {

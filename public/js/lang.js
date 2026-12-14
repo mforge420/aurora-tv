@@ -28,6 +28,35 @@ const WORDS = {
   JAPANESE: 'Japanese', KOREAN: 'Korean', THAI: 'Thai', VIETNAMESE: 'Vietnamese', FILIPINO: 'Filipino', AFRIKAANS: 'Afrikaans',
 };
 
+// country flags (🇸🇦 = SA): country → language
+const FLAGS = {
+  GB: 'English', US: 'English', CA: 'English', AU: 'English', IE: 'English', NZ: 'English',
+  FR: 'French', BE: 'French', DE: 'German', AT: 'German', CH: 'German',
+  ES: 'Spanish', MX: 'Spanish', AR: 'Spanish', CO: 'Spanish', CL: 'Spanish', PE: 'Spanish', IT: 'Italian', PT: 'Portuguese', BR: 'Portuguese',
+  NL: 'Dutch', TR: 'Turkish', PL: 'Polish', RU: 'Russian', IN: 'Hindi', PK: 'Urdu', BD: 'Bengali', IR: 'Persian', GR: 'Greek', AL: 'Albanian',
+  RO: 'Romanian', HU: 'Hungarian', CZ: 'Czech', SE: 'Swedish', NO: 'Norwegian', DK: 'Danish', FI: 'Finnish', IL: 'Hebrew', UA: 'Ukrainian',
+  CN: 'Chinese', JP: 'Japanese', KR: 'Korean', TH: 'Thai', VN: 'Vietnamese', PH: 'Filipino', ID: 'Indonesian', SO: 'Somali',
+  SA: 'Arabic', EG: 'Arabic', AE: 'Arabic', MA: 'Arabic', DZ: 'Arabic', TN: 'Arabic', IQ: 'Arabic', SY: 'Arabic', LB: 'Arabic', JO: 'Arabic',
+  KW: 'Arabic', QA: 'Arabic', OM: 'Arabic', YE: 'Arabic', LY: 'Arabic', SD: 'Arabic', BH: 'Arabic', PS: 'Arabic',
+};
+function fromFlag(text) {
+  const m = /([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/u.exec(text || '');
+  if (!m) return '';
+  const cc = String.fromCharCode(m[1].codePointAt(0) - 0x1F1E6 + 65, m[2].codePointAt(0) - 0x1F1E6 + 65);
+  return FLAGS[cc] || '';
+}
+// codes that are also common words or numerals at the end of titles ("Rocky VI", "Stephen King's IT")
+const NOT_AT_END = new Set(['VI', 'IT', 'ID', 'MY', 'NO', 'SO', 'AM', 'HE', 'PA', 'TA', 'TE', 'EL', 'DA', 'KO', 'JA']);
+/** "Elsbeth (AR)", "Elsbeth [FR]", "Elsbeth - AR", "Elsbeth AR" */
+function fromMarks(text) {
+  const t = text || '';
+  const br = /[[(]\s*([A-Z]{2,4})\s*[\])]/.exec(t);
+  if (br && CODES[br[1]]) return CODES[br[1]];
+  const end = /[\s\-–|]+([A-Z]{2,3})\s*$/.exec(t);
+  if (end && CODES[end[1]] && !NOT_AT_END.has(end[1])) return CODES[end[1]];
+  return '';
+}
+
 // leading tag: "EN - ", "EN: ", "|EN| ", "[EN] ", "(EN) ", "4K-EN - ", "EN-4K | "
 const TAG = /^\s*[[(|]?\s*([A-Za-zÀ-ÿ0-9]{1,8}(?:[-_ ][A-Za-zÀ-ÿ0-9]{1,8}){0,2})\s*[\])|:]\s*|^\s*([A-Za-zÀ-ÿ0-9]{1,8}(?:[-_][A-Za-zÀ-ÿ0-9]{1,8}){0,2})\s+[-–|•]\s+/;
 
@@ -51,7 +80,9 @@ const groupCache = new Map();
 export function groupLang(g) {
   let l = groupCache.get(g);
   if (l === undefined) {
-    l = fromTag(g) || fromWords(g);
+    l = fromTag(g) || fromFlag(g) || fromWords(g);
+    // a leading code without a separator: "AR NETFLIX", "FR FILMS"
+    if (!l) { const t = /^\s*([A-Z]{2,4})\s+\S/.exec(g || ''); if (t && CODES[t[1]]) l = CODES[t[1]]; }
     // a trailing code: "Séries FR", "Netflix | EN"
     if (!l) { const t = /[\s|\-–:]([A-Z]{2,3})\s*$/.exec(g || ''); if (t && CODES[t[1]]) l = CODES[t[1]]; }
     groupCache.set(g, l);
@@ -59,7 +90,7 @@ export function groupLang(g) {
   return l;
 }
 /** Language of a movie or series: its title's tag first, then its category */
-export const itemLang = (m) => fromTag(m.name) || groupLang(m.group);
+export const itemLang = (m) => fromTag(m.name) || fromFlag(m.name) || fromMarks(m.name) || groupLang(m.group);
 
 /** Title without the language tag ("EN - Breaking Bad" → "Breaking Bad") */
 export function stripLangTag(name) {
