@@ -20,7 +20,8 @@ const DEFAULTS = {
   parentalPin: '',
   lockedGroups: [],
   hiddenGroups: [],
-  vodLang: '',          // show movies & series only in this language (plus untagged ones); '' = all
+  vodLang: '',          // (before 1.0.50) show movies & series only in this language
+  vodLangPick: 'playlist', // 'playlist' = the languages chosen for each playlist on the website, 'all', or one language
   startOnLastChannel: false,
   autoplayNextEpisode: true,
   liveScores: true,

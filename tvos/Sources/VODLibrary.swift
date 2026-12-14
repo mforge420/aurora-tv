@@ -21,10 +21,15 @@ final class VODLibrary: ObservableObject {
     @Published private(set) var loading = false
     @Published var errorText: String?
     @Published private(set) var version = 0
-    /// Only show movies & series in this language (plus untagged ones); "" = all languages
-    @Published var lang: String = UserDefaults.standard.string(forKey: "vodLang") ?? "" {
-        didSet { UserDefaults.standard.set(lang, forKey: "vodLang"); version += 1; TopShelf.shared.publish() }
+    /// Which movies & series show: "playlist" = the languages chosen for the playlist on the Lumora website,
+    /// "all", or one language picked on this TV. Untagged titles always show.
+    @Published var lang: String = UserDefaults.standard.string(forKey: "vodLangPick") ?? "playlist" {
+        didSet { UserDefaults.standard.set(lang, forKey: "vodLangPick"); version += 1; TopShelf.shared.publish() }
     }
+    /// The playlist's settings changed on the website (languages): redraw the lists
+    func playlistSettingsChanged() { version += 1; TopShelf.shared.publish() }
+    /// The languages to keep right now ([] = all)
+    var wanted: [String] { lang == "playlist" ? (source?.langs ?? []) : lang == "all" ? [] : [lang] }
     private var langCache: [String: String] = [:]
     private var langCacheVersion = -1
     @Published private(set) var favs: Set<String>
@@ -135,8 +140,8 @@ final class VODLibrary: ObservableObject {
         langCache[id] = l
         return l
     }
-    func keep(_ m: Movie) -> Bool { lang.isEmpty || { let l = language(id: m.id, name: m.name, group: m.group); return l.isEmpty || l == lang }() }
-    func keep(_ s: Series) -> Bool { lang.isEmpty || { let l = language(id: s.id, name: s.name, group: s.group); return l.isEmpty || l == lang }() }
+    func keep(_ m: Movie) -> Bool { let w = wanted; return w.isEmpty || { let l = language(id: m.id, name: m.name, group: m.group); return l.isEmpty || w.contains(l) }() }
+    func keep(_ s: Series) -> Bool { let w = wanted; return w.isEmpty || { let l = language(id: s.id, name: s.name, group: s.group); return l.isEmpty || w.contains(l) }() }
     /// Languages found in the catalog, most titles first
     var languages: [(String, Int)] {
         guard let c = catalog else { return [] }
@@ -194,10 +199,11 @@ final class VODLibrary: ObservableObject {
     /// Favourites and Continue watching: shared history marks every language version of a title, so show the one in the
     /// chosen language and drop the others; a title only found in another language stays (it was picked on purpose).
     private func inMyLanguage<T>(_ items: [T], keep: (T) -> Bool, key: (T) -> String) -> [T] {
-        let mineKeys = lang.isEmpty ? [] : Set(items.filter(keep).map(key))
+        let all = wanted.isEmpty
+        let mineKeys = all ? [] : Set(items.filter(keep).map(key))
         var seen = Set<String>()
         // one per title: "Elsbeth" and "Elsbeth (US)" are the same show
-        return items.filter { (lang.isEmpty || keep($0) || !mineKeys.contains(key($0))) && seen.insert(key($0)).inserted }
+        return items.filter { (all || keep($0) || !mineKeys.contains(key($0))) && seen.insert(key($0)).inserted }
     }
 
     func series(in group: String) -> [Series] {

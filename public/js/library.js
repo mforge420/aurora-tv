@@ -237,10 +237,13 @@ class Library extends Emitter {
     const lg = new Map(), mg = new Map(), sg = new Map();
     const multi = this.sources.length > 1;
     // movies & series in other languages than the chosen one are left out (untagged ones always stay)
-    const want = settings.get('vodLang') || '';
+    // movie & series languages: the playlist's choice on the website, unless this TV picked something else
+    const pick = settings.get('vodLangPick') || 'playlist';
     const langs = new Map();
-    const keep = (m) => { const l = itemLang(m); if (l) langs.set(l, (langs.get(l) || 0) + 1); return !want || !l || l === want; };
+    let want = [];
+    const keep = (m) => { const l = itemLang(m); if (l) langs.set(l, (langs.get(l) || 0) + 1); return !want.length || !l || want.includes(l); };
     for (const s of this.activeSources()) {
+      want = pick === 'playlist' ? (s.langs || []) : pick === 'all' ? [] : [pick];
       const c = s._cat; if (!c) continue;
       // categories hidden for this playlist on the website
       const hl = new Set(s.hidden?.live || []), hm = new Set(s.hidden?.movies || []), hs = new Set(s.hidden?.series || []);

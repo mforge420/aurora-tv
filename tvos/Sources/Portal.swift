@@ -105,13 +105,16 @@ final class Portal: ObservableObject {
                              hiddenMovies: (p["hidden"] as? [String: Any])?["movies"] as? [String],
                              hiddenSeries: (p["hidden"] as? [String: Any])?["series"] as? [String],
                              orderMovies: (p["order"] as? [String: Any])?["movies"] as? [String],
-                             orderSeries: (p["order"] as? [String: Any])?["series"] as? [String])
+                             orderSeries: (p["order"] as? [String: Any])?["series"] as? [String],
+                             langs: p["langs"] as? [String] ?? [])
             if let cur = lib.sources.first(where: { $0.remoteId == rid }) {
                 guard updated > (cur.remoteUpdated ?? 0) else { continue }
                 let norm = { (s: String) in s.lowercased().replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
                 let creds = cur.type != def.type || norm(cur.server) != norm(def.server) || cur.user != def.user || cur.pass != def.pass || cur.url != def.url
                 def.id = cur.id; def.updated = cur.updated; def.liveCount = cur.liveCount
+                let langsChanged = (cur.langs ?? []) != (def.langs ?? [])
                 lib.update(def)
+                if langsChanged { VODLibrary.shared.playlistSettingsChanged() }
                 if creds { try? await lib.refresh(def) }
             } else {
                 if let f = failed[rid], f.0 == updated { continue }   // same details failed before: wait for an edit

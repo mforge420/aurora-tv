@@ -134,3 +134,15 @@ label.f span span { display: inline; font-weight: 500; }
 .drop:hover, .drop.over { border-color: var(--a); background: rgba(139,156,255,.08); }
 .drop.busy { pointer-events: none; opacity: .6; }
 .btn.ghost.danger { color: #ff8b96; }
+
+/* movie & series languages per playlist */
+.langs-box { margin: 4px 0 14px; padding: 14px; border-radius: 14px; background: var(--s); border: 1px solid var(--line); }
+.langs-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.lang-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lchip { height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line2); background: none; color: var(--t2); font-weight: 600; font-size: 13px; cursor: pointer; }
+.lchip em { font-style: normal; color: var(--m); font-weight: 600; margin-left: 2px; }
+.lchip.on { background: var(--a); border-color: var(--a); color: var(--ink); }
+.lchip.on em { color: var(--ink); opacity: .7; }
+.lang-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--s2); color: var(--t2); }
+.cat.langoff .cname { color: var(--m); text-decoration: line-through; }
+.cat.langoff .lang-tag { background: rgba(255,107,122,.14); color: var(--bad); }

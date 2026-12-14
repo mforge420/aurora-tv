@@ -113,6 +113,8 @@ function ensureSchema(env) {
     // v3: category order per playlist
     const cols = (await env.DB.prepare('PRAGMA table_info(library)').all()).results;
     if (!cols.some((c) => c.name === 'cat_order')) await env.DB.prepare('ALTER TABLE library ADD COLUMN cat_order TEXT').run();
+    // v5: movie & series languages to keep per playlist (JSON array, empty = all)
+    if (!cols.some((c) => c.name === 'langs')) await env.DB.prepare('ALTER TABLE library ADD COLUMN langs TEXT').run();
     // v4: uploaded guide file (stored in KV); epg_prev keeps the guide URL it replaced
     if (!cols.some((c) => c.name === 'epg_file')) await env.DB.prepare('ALTER TABLE library ADD COLUMN epg_file TEXT').run();
     if (!cols.some((c) => c.name === 'epg_prev')) await env.DB.prepare('ALTER TABLE library ADD COLUMN epg_prev TEXT').run();
@@ -150,10 +152,11 @@ function cleanHidden(h) {
   for (const k of ['live', 'movies', 'series']) out[k] = [...new Set((Array.isArray(h?.[k]) ? h[k] : []).map((x) => str(x, 200)).filter(Boolean))].slice(0, 5000);
   return out;
 }
+const cleanLangs = (l) => [...new Set((Array.isArray(l) ? l : []).map((x) => str(x, 40)).filter(Boolean))].slice(0, 40);
 const hiddenCount = (h) => (h.live?.length || 0) + (h.movies?.length || 0) + (h.series?.length || 0);
 
 // ------------------------------------------------------------------ admin API
-const PL_FIELDS = (p) => ({ id: p.id, name: p.name, type: p.type, server: p.server, user: p.user, pass: p.pass, url: p.url, epgUrl: p.epg_url, updated: p.updated, hidden: cleanHidden(parseJson(p.hidden, {})), order: cleanHidden(parseJson(p.cat_order, {})), epgFile: fileInfo(p) });
+const PL_FIELDS = (p) => ({ id: p.id, name: p.name, type: p.type, server: p.server, user: p.user, pass: p.pass, url: p.url, epgUrl: p.epg_url, updated: p.updated, hidden: cleanHidden(parseJson(p.hidden, {})), order: cleanHidden(parseJson(p.cat_order, {})), langs: cleanLangs(parseJson(p.langs, [])), epgFile: fileInfo(p) });
 function validatePlaylist(b) {
   const type = b.type === 'm3u' ? 'm3u' : 'xtream';
   const p = { type, name: str(b.name, 80), server: '', user: '', pass: '', url: '', epg_url: str(b.epgUrl, 1000) };
@@ -319,7 +322,7 @@ async function handleAdmin(req, env, path) {
   if ((r = path.match(/^\/api\/library\/([\w-]+)\/categories$/)) && m === 'GET') {
     const p = await env.DB.prepare('SELECT * FROM library WHERE id = ?').bind(r[1]).first();
     if (!p) return err(404, 'Unknown playlist');
-    return json({ id: p.id, name: p.name, type: p.type, categories: parseJson(p.categories, null), source: p.cat_source, at: p.cat_at, hidden: cleanHidden(parseJson(p.hidden, {})), order: cleanHidden(parseJson(p.cat_order, {})) });
+    return json({ id: p.id, name: p.name, type: p.type, categories: parseJson(p.categories, null), source: p.cat_source, at: p.cat_at, hidden: cleanHidden(parseJson(p.hidden, {})), order: cleanHidden(parseJson(p.cat_order, {})), langs: cleanLangs(parseJson(p.langs, [])) });
   }
   if ((r = path.match(/^\/api\/library\/([\w-]+)\/categories\/fetch$/)) && m === 'POST') {
     const p = await env.DB.prepare('SELECT * FROM library WHERE id = ?').bind(r[1]).first();
@@ -372,6 +375,13 @@ async function handleAdmin(req, env, path) {
       await env.DB.prepare('UPDATE library SET epg_file = NULL, epg_prev = NULL, epg_url = ?, updated = ? WHERE id = ?').bind(url, now(), p.id).run();
       return json({ ok: true, epgUrl: url });
     }
+  }
+  if ((r = path.match(/^\/api\/library\/([\w-]+)\/langs$/)) && m === 'PUT') {
+    const b = await body(req);
+    const langs = cleanLangs(b.langs);
+    const res = await env.DB.prepare('UPDATE library SET langs = ?, updated = ? WHERE id = ?').bind(JSON.stringify(langs), now(), r[1]).run();
+    if (!res.meta?.changes) return err(404, 'Unknown playlist');
+    return json({ ok: true, langs });
   }
   if ((r = path.match(/^\/api\/library\/([\w-]+)\/order$/)) && m === 'PUT') {
     const b = await body(req);

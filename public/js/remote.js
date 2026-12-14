@@ -106,9 +106,10 @@ class Remote extends Emitter {
     for (const p of list) {
       const hidden = { live: p.hidden?.live || [], movies: p.hidden?.movies || [], series: p.hidden?.series || [] };
       const order = { live: p.order?.live || [], movies: p.order?.movies || [], series: p.order?.series || [] };
+      const langs = Array.isArray(p.langs) ? p.langs : [];   // movie & series languages chosen on the website ([] = all)
       const def = p.type === 'xtream'
-        ? { type: 'xtream', name: p.name || hostOf(p.server), server: p.server, user: p.user, pass: p.pass || '', epgUrl: p.epgUrl || '', hidden, order }
-        : { type: 'm3u', name: p.name || hostOf(p.url), url: p.url, epgUrl: p.epgUrl || '', hidden, order };
+        ? { type: 'xtream', name: p.name || hostOf(p.server), server: p.server, user: p.user, pass: p.pass || '', epgUrl: p.epgUrl || '', hidden, order, langs }
+        : { type: 'm3u', name: p.name || hostOf(p.url), url: p.url, epgUrl: p.epgUrl || '', hidden, order, langs };
       const src = lib.sources.find((s) => s.remoteId === p.id);
       const failed = this.s.failed?.[p.id];
       if (!src) {

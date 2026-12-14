@@ -57,10 +57,10 @@ struct SearchView: View {
         searching = true
         defer { searching = false }
         Task { await vod.ensureLoaded() }            // movies & series become searchable once loaded
-        let chans = lib.channels, cat = vod.catalog, data = epg.data, want = vod.lang
+        let chans = lib.channels, cat = vod.catalog, data = epg.data, want = vod.wanted
         let r = await Task.detached(priority: .userInitiated) { () -> Results in
             func hit(_ s: String) -> Bool { let n = Self.norm(s); return words.allSatisfy { n.contains($0) } }
-            func ok(_ name: String, _ group: String) -> Bool { want.isEmpty || { let l = Lang.of(name: name, group: group); return l.isEmpty || l == want }() }
+            func ok(_ name: String, _ group: String) -> Bool { want.isEmpty || { let l = Lang.of(name: name, group: group); return l.isEmpty || want.contains(l) }() }
             var out = Results()
             out.channels = Array(chans.lazy.filter { hit($0.name) }.prefix(40))
             if let c = cat {

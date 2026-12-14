@@ -55,14 +55,21 @@ struct SettingsView: View {
                     }
                 }
                 section("Movie & series language") {
-                    Text("Hide movies and series labelled in other languages (in search, lists, categories and Top Shelf). Titles without a language label always show.")
+                    Text("Which movies and series show (in search, lists, categories and Top Shelf). Choose the languages for each playlist on the Lumora website, or override it on this TV. Titles without a language label always show.")
                         .font(.system(size: 24)).foregroundStyle(Theme.text2)
                     let found = vod.languages
-                    let options = Array(found.prefix(6)) + (vod.lang.isEmpty || found.prefix(6).contains { $0.0 == vod.lang } ? [] : [(vod.lang, 0)])
+                    let picked = vod.lang != "playlist" && vod.lang != "all"
+                    let options = Array(found.prefix(6)) + (!picked || found.prefix(6).contains { $0.0 == vod.lang } ? [] : [(vod.lang, 0)])
+                    let plLangs = lib.active?.langs ?? []
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 20) {
-                            Button { vod.lang = "" } label: { Label("All languages", systemImage: vod.lang.isEmpty ? "checkmark" : "globe") }
-                                .buttonStyle(PillStyle(primary: vod.lang.isEmpty))
+                            Button { vod.lang = "playlist" } label: {
+                                Label(plLangs.isEmpty ? "Playlist setting · all" : "Playlist setting · \(plLangs.joined(separator: " + "))",
+                                      systemImage: vod.lang == "playlist" ? "checkmark" : "list.bullet")
+                            }
+                            .buttonStyle(PillStyle(primary: vod.lang == "playlist"))
+                            Button { vod.lang = "all" } label: { Label("All languages", systemImage: vod.lang == "all" ? "checkmark" : "globe") }
+                                .buttonStyle(PillStyle(primary: vod.lang == "all"))
                             ForEach(options, id: \.0) { l, n in
                                 Button { vod.lang = l } label: {
                                     Label(n > 0 ? "\(l) only · \(n.formatted())" : "\(l) only", systemImage: vod.lang == l ? "checkmark" : "character.bubble")

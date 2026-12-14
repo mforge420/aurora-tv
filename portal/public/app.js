@@ -1,4 +1,5 @@
 // Lumora TV device portal (vanilla JS, hash routing)
+import { groupLang } from '/lang.js';
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const I = {
@@ -178,7 +179,7 @@ function plRow(p, r, x) {
   const state = !r ? '<span class="pill">Waiting for the TV</span>' : r.error ? `<span class="pill bad">${esc(r.error)}</span>` : '<span class="pill ok">Loaded</span>';
   const exp = r?.expires ? `<span class="pill">Expires ${new Date(r.expires).toLocaleDateString()}</span>` : '';
   return `<div class="pl"><div class="pl-main"><b>${esc(p.name || (p.type === 'xtream' ? p.server : 'Playlist'))}</b><div class="small muted">${p.type === 'xtream' ? 'Xtream Codes' : 'M3U'} · ${where}</div>
-    <div class="pl-stats">${state}${stats}${exp}${hiddenPill(p)}${guidePill(p)}${r?.epgError ? `<span class="pill bad">Guide: ${esc(r.epgError)}</span>` : ''}</div></div>
+    <div class="pl-stats">${state}${stats}${exp}${hiddenPill(p)}${langPill(p)}${guidePill(p)}${r?.epgError ? `<span class="pill bad">Guide: ${esc(r.epgError)}</span>` : ''}</div></div>
     ${activeEl}<button class="btn sm" data-guide="${esc(p.id)}">Guide file</button><button class="btn sm" data-cats="${esc(p.id)}">Categories</button><button class="btn sm" data-edit="${esc(p.id)}">Edit</button><button class="btn sm ghost" data-del="${esc(p.id)}" aria-label="Take off this TV" title="Take off this TV">✕</button></div>`;
 }
 
@@ -214,6 +215,7 @@ function guidePill(p) {
   if (f.to && f.to < Date.now() + 24 * 3600e3) return `<span class="pill warn">Guide file ends ${esc(fmtWhen(f.to))}</span>`;
   return `<span class="pill ok">Guide file${f.to ? ' until ' + esc(fmtWhen(f.to)) : ''}</span>`;
 }
+const langPill = (p) => (p.langs?.length ? `<span class="pill">${esc(p.langs.join(' + '))} only</span>` : '');
 const hiddenPill = (p) => (hiddenOf(p) ? `<span class="pill">${hiddenOf(p)} categor${hiddenOf(p) > 1 ? 'ies' : 'y'} hidden</span>` : '');
 
 /** Add or edit a shared playlist; tick the TVs that get it */
@@ -361,7 +363,7 @@ async function libraryView() {
     <button class="btn primary" id="add">${I.plus}Add playlist</button></div>
     ${L.playlists.length ? `<div class="card sec">${L.playlists.map((p) => `<div class="pl">
       <div class="pl-main"><b>${esc(p.name || 'Playlist')}</b><div class="small muted">${p.type === 'xtream' ? `Xtream Codes · ${esc(p.server)} · ${esc(p.user)}` : 'M3U · ' + esc(p.url)}</div>
-        <div class="pl-stats">${p.devices.length ? p.devices.map((id) => `<span class="pill tv">${I.tv}${esc(devName.get(id) || 'TV')}</span>`).join('') : '<span class="pill bad">Not on any TV</span>'}${hiddenPill(p)}${guidePill(p)}</div></div>
+        <div class="pl-stats">${p.devices.length ? p.devices.map((id) => `<span class="pill tv">${I.tv}${esc(devName.get(id) || 'TV')}</span>`).join('') : '<span class="pill bad">Not on any TV</span>'}${hiddenPill(p)}${langPill(p)}${guidePill(p)}</div></div>
       <button class="btn sm" data-guide="${esc(p.id)}">Guide file</button><button class="btn sm" data-cats="${esc(p.id)}">Categories</button><button class="btn sm" data-edit="${esc(p.id)}">Edit</button><button class="btn sm ghost" data-del="${esc(p.id)}" title="Delete">✕</button></div>`).join('')}</div>`
     : `<div class="card empty">${I.list}<h2>No playlists yet</h2><p class="muted" style="margin-top:6px">Click <b>Add playlist</b> to add your first one.</p></div>`}`;
   document.getElementById('add').onclick = () => playlistDialog(null, { devices: L.devices });
@@ -448,6 +450,9 @@ async function categoriesView(id) {
   const KINDS = [['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series']];
   const hidden = {}, order = {};
   for (const [k] of KINDS) { hidden[k] = new Set(C.hidden?.[k] || []); order[k] = [...(C.order?.[k] || [])]; }
+  // movie & series languages the TVs keep (empty = all); detected from category names the same way the TVs do
+  const langs = new Set(C.langs || []);
+  const langOff = (n) => kind !== 'live' && langs.size > 0 && !!groupLang(n) && !langs.has(groupLang(n));
 
   // ---- saving (debounced; hidden + order are separate calls)
   const timers = {};
@@ -456,7 +461,8 @@ async function categoriesView(id) {
     clearTimeout(timers[what]); status('Saving…');
     timers[what] = setTimeout(async () => {
       try {
-        if (what === 'hidden') await api(`/api/library/${id}/hidden`, { method: 'PUT', body: { hidden: { live: [...hidden.live], movies: [...hidden.movies], series: [...hidden.series] } } });
+        if (what === 'langs') await api(`/api/library/${id}/langs`, { method: 'PUT', body: { langs: [...langs] } });
+        else if (what === 'hidden') await api(`/api/library/${id}/hidden`, { method: 'PUT', body: { hidden: { live: [...hidden.live], movies: [...hidden.movies], series: [...hidden.series] } } });
         else await api(`/api/library/${id}/order`, { method: 'PUT', body: { order } });
         status('Saved · the TVs update within a minute');
       } catch (e) { status('Not saved: ' + e.message, false); }
@@ -480,8 +486,9 @@ async function categoriesView(id) {
   const countText = () => {
     const total = provider(kind).length;
     if (!total) return '';
-    const shown = total - [...hidden[kind]].filter((n) => provider(kind).includes(n)).length;
-    return `${shown} of ${total} shown` + (q ? ` · ${visible().length} match` : '');
+    const byLang = provider(kind).filter((n) => !hidden[kind].has(n) && langOff(n)).length;
+    const shown = total - [...hidden[kind]].filter((n) => provider(kind).includes(n)).length - byLang;
+    return `${shown} of ${total} shown` + (byLang ? ` (${byLang} hidden by language)` : '') + (q ? ` · ${visible().length} match` : '');
   };
   const visible = () => {
     const ql = q.toLowerCase();
@@ -498,9 +505,9 @@ async function categoriesView(id) {
     const box = document.getElementById('cats');
     const names = visible(), canMove = true, full = ordered(kind);
     drawSeg();
-    box.innerHTML = names.length ? names.map((n, i) => `<div class="cat ${hidden[kind].has(n) ? 'off' : ''}" data-n="${esc(n)}">
+    box.innerHTML = names.length ? names.map((n, i) => `<div class="cat ${hidden[kind].has(n) ? 'off' : ''} ${langOff(n) ? 'langoff' : ''}" data-n="${esc(n)}">
         ${canMove ? `<span class="grip" title="Drag to move" aria-hidden="true">⋮⋮</span>` : ''}<span class="num">${full.indexOf(n) + 1}</span>
-        <span class="cname">${esc(n)}</span>
+        <span class="cname">${esc(n)}</span>${kind !== 'live' && groupLang(n) ? `<span class="lang-tag" title="${langOff(n) ? 'Hidden on the TVs by the language choice' : 'Language'}">${esc(groupLang(n))}</span>` : ''}
         ${canMove ? `<button class="mv" data-mv="-1" title="Move up" ${i === 0 ? 'disabled' : ''}>▲</button><button class="mv" data-mv="1" title="Move down" ${i === names.length - 1 ? 'disabled' : ''}>▼</button>` : ''}
         <input type="checkbox" class="sw" title="Show on TVs" ${hidden[kind].has(n) ? '' : 'checked'}></div>`).join('')
       : `<p class="muted" style="padding:18px 4px">${q ? 'No categories match.' : show === 'off' ? 'Nothing is hidden here.' : show === 'on' ? 'Every category here is hidden.' : 'No categories of this kind.'}</p>`;
@@ -553,6 +560,20 @@ async function categoriesView(id) {
     el.innerHTML = opts.map(([k, l, n]) => `<button type="button" data-show="${k}" class="${k === show ? 'on' : ''}">${l} <b>${n}</b></button>`).join('');
     for (const b of el.querySelectorAll('button')) b.onclick = () => { show = b.dataset.show; try { localStorage.setItem('lt-cat-filter', show); } catch {} drawList(); };
   };
+  const drawLangs = () => {
+    const el = document.getElementById('langs'); if (!el) return;
+    const found = new Map();
+    for (const k of ['movies', 'series']) for (const n of C.categories?.[k] || []) { const l = groupLang(n); if (l) found.set(l, (found.get(l) || 0) + 1); }
+    for (const l of langs) if (!found.has(l)) found.set(l, 0);
+    const list = [...found].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    el.innerHTML = `<button type="button" class="lchip ${langs.size ? '' : 'on'}" data-l="">All languages</button>` +
+      list.map(([l, n]) => `<button type="button" class="lchip ${langs.has(l) ? 'on' : ''}" data-l="${esc(l)}">${esc(l)}${n ? ` <em>${n}</em>` : ''}</button>`).join('');
+    for (const b of el.querySelectorAll('.lchip')) b.onclick = () => {
+      const l = b.dataset.l;
+      if (!l) langs.clear(); else langs.has(l) ? langs.delete(l) : langs.add(l);
+      saveLater('langs'); drawLangs(); drawList();
+    };
+  };
   const drawTabs = () => { for (const [k] of KINDS) { const el = document.querySelector(`[data-k="${k}"] em`); if (el) el.textContent = hidden[k].size ? `${hidden[k].size} hidden` : ''; } };
   const src = () => !C.categories ? '' : C.source === 'provider' ? `From the provider · ${ago(C.at)}` : `Read from ${esc(String(C.source || '').replace(/^tv:/, ''))} · ${ago(C.at)}`;
 
@@ -563,6 +584,7 @@ async function categoriesView(id) {
       <div class="card sec">
         <div class="tabs cat-tabs">${KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${l} <em></em></button>`).join('')}</div>
         ${C.categories ? `<div class="cat-tools"><input class="in" id="q" placeholder="Search categories" value="${esc(q)}"><button class="btn sm" id="all">Show all</button><button class="btn sm" id="none">Hide all</button></div>
+          ${kind !== 'live' ? `<div class="langs-box"><div class="langs-head"><b>Movie & series languages</b><span class="small muted">Only these go to the TVs, for movies and series. Titles with no language label always show.</span></div><div class="lang-chips" id="langs"></div></div>` : ''}
           <div class="cat-tools"><span class="small muted">Show:</span><div class="seg" id="seg"></div></div>
           <div class="cat-tools sort"><span class="small muted">Sort:</span><button class="btn sm ghost" id="az">A → Z</button><button class="btn sm ghost" id="za">Z → A</button><button class="btn sm ghost" id="prov">Provider order</button><span class="small muted" id="sortstate"></span></div>
           <div class="cat-meta"><span id="count" class="small muted"></span><span class="small muted">${src()}</span></div>
@@ -584,6 +606,7 @@ async function categoriesView(id) {
     document.getElementById('az').onclick = () => { setOrder(ordered(kind).sort(coll.compare)); drawList(); };
     document.getElementById('za').onclick = () => { setOrder(ordered(kind).sort(coll.compare).reverse()); drawList(); };
     document.getElementById('prov').onclick = () => { setOrder([]); drawList(); };
+    drawLangs();
     drawList();
   };
   const fetchCats = async (manual) => {

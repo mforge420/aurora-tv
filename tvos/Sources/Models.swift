@@ -22,6 +22,7 @@ struct Source: Codable, Identifiable, Equatable {
     var hiddenSeries: [String]? = nil
     var orderMovies: [String]? = nil
     var orderSeries: [String]? = nil
+    var langs: [String]? = nil          // movie & series languages chosen on the website (nil / [] = all)
     // last load
     var updated: Double? = nil
     var liveCount: Int? = nil
