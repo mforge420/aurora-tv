@@ -19,6 +19,8 @@ export function normTitle(name) {
   s = s.replace(/\(\s*((?:19|20)\d\d)\s*\)/u, (_, y) => { year = y; return ' '; });   // (2024)
   if (!year) s = s.replace(/\s[-–]\s*((?:19|20)\d\d)\s*$/u, (_, y) => { year = y; return ' '; });   // " - 2024" at the end
   s = s.replace(/\s+(?:S\d{1,2}|Season\s*\d{1,2})\s*$/iu, '');           // "… S01", "… Season 2"
+  s = s.replace(/\(\s*US\s*\)/giu, ' ');                                 // "Elsbeth (US)" is the same show as "Elsbeth"
+  s = s.replace(/(?<!\p{L})\p{L}(?:\.\p{L})+\.?(?!\p{L})/gu, (a) => a.replace(/\./g, ''));   // "P.D." = "PD", "S.W.A.T." = "SWAT"
   s = s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');   // accents and other marks (same rule as the Apple TV)
   s = s.replace(/&/gu, ' and ').replace(/['’`]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   return { title: s, year };
@@ -71,6 +73,8 @@ class History {
       this.#movies = mv; this.#series = se; this.#idKey = idk;
       this.#applyAll();
       this.#seedMovies();
+      // titles are matched a little more loosely since 1.0.49 ("Elsbeth (US)" = "Elsbeth"): sync everything once
+      if (this.enabled && !store.get('histV2', false)) { store.set('histV2', true); this.resync(); }
     }, 400);
   }
 
@@ -179,6 +183,32 @@ class History {
       this.#save();
     } catch {} finally { this.#busy = false; }
     if (this.pending.size && !this.#pushT) this.push();
+  }
+
+  /** "Sync now": read everything on the website again and apply it (newest change wins), then send what this device
+   *  has that the website has never heard of. Never overwrites a newer change made on another device.
+   *  Returns how many items were sent, or null when the device isn't linked to the website. */
+  async resync() {
+    if (!this.enabled) return null;
+    for (let i = 0; i < 40 && this.#busy; i++) await new Promise((r) => setTimeout(r, 250));
+    this.since = 0;
+    this.known = {};
+    await this.pull();
+    let sent = 0;
+    const offer = (id, info) => {
+      if (this.known[info.k] || this.pending.has(info.k)) return;
+      const e = this.#entry(id, info);
+      const resume = lib.resume[id];
+      if (!(e.w || e.f === 1 || e.p > 0)) return;
+      e.t = e.w || (resume?.t) || e.t;
+      this.#queue(e); sent++;
+    };
+    for (const [id, info] of this.#idKey) if (lib.watched[id] || lib.resume[id] || lib.favs.has(id)) offer(id, info);
+    for (const [id, k] of Object.entries(this.reg)) if (lib.watched[id] || lib.resume[id]) offer(id, { k, kind: 'e', title: '' });
+    this.#save();
+    clearTimeout(this.#pushT);
+    await this.push();
+    return sent;
   }
 
   /** Makes a local item match an entry, if the entry is newer than what this device has */

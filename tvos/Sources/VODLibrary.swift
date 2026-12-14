@@ -163,12 +163,13 @@ final class VODLibrary: ObservableObject {
         }
         let all = counts.values.reduce(0, +)
         var out: [GroupInfo] = []
-        let cont = continueItems(kind).count
+        // counted from the same lists the rows show (one per title, in the chosen language)
+        let cont = kind == .movies ? movies(in: Self.continueGroup).count : series(in: Self.continueGroup).count
         if cont > 0 { out.append(GroupInfo(name: Self.continueGroup, count: cont)) }
         out.append(GroupInfo(name: Self.recentGroup, count: min(all, 200)))
         let rated = kind == .movies ? c.movies.filter { keep($0) && Self.score($0.id, $0.rating) != nil }.count : c.series.filter { keep($0) && Self.score($0.id, $0.rating) != nil }.count
         if rated > 0 { out.append(GroupInfo(name: Self.topGroup, count: min(rated, 200))) }
-        out.append(GroupInfo(name: Self.favGroup, count: kind == .movies ? c.movies.filter { favs.contains($0.id) }.count : c.series.filter { favs.contains($0.id) }.count))
+        out.append(GroupInfo(name: Self.favGroup, count: kind == .movies ? movies(in: Self.favGroup).count : series(in: Self.favGroup).count))
         out.append(GroupInfo(name: Self.allGroup, count: all))
         return out + order.map { GroupInfo(name: $0, count: counts[$0] ?? 0) }
     }
@@ -193,9 +194,10 @@ final class VODLibrary: ObservableObject {
     /// Favourites and Continue watching: shared history marks every language version of a title, so show the one in the
     /// chosen language and drop the others; a title only found in another language stays (it was picked on purpose).
     private func inMyLanguage<T>(_ items: [T], keep: (T) -> Bool, key: (T) -> String) -> [T] {
-        guard !lang.isEmpty else { return items }
-        let mineKeys = Set(items.filter(keep).map(key))
-        return items.filter { keep($0) || !mineKeys.contains(key($0)) }
+        let mineKeys = lang.isEmpty ? [] : Set(items.filter(keep).map(key))
+        var seen = Set<String>()
+        // one per title: "Elsbeth" and "Elsbeth (US)" are the same show
+        return items.filter { (lang.isEmpty || keep($0) || !mineKeys.contains(key($0))) && seen.insert(key($0)).inserted }
     }
 
     func series(in group: String) -> [Series] {

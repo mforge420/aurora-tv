@@ -8,6 +8,8 @@ struct SettingsView: View {
     @ObservedObject private var shelf = TopShelf.shared
     @ObservedObject private var reminders = Reminders.shared
     @ObservedObject private var vod = VODLibrary.shared
+    @State private var syncing = false
+    @State private var syncResult: String?
 
     var body: some View {
         ScrollView {
@@ -71,6 +73,22 @@ struct SettingsView: View {
                         .padding(.vertical, 12).padding(.horizontal, 6)
                     }
                     if found.isEmpty { Text("Open Movies or Series once so Lumora can see which languages your playlist has.").font(.system(size: 22)).foregroundStyle(Theme.muted) }
+                }
+                section("Watch history") {
+                    Text("Watched episodes, resume points and favourites are shared with your other TVs automatically. Use Sync now if something is missing: it reads everything again and sends what only this TV has.")
+                        .font(.system(size: 24)).foregroundStyle(Theme.text2)
+                    HStack(spacing: 20) {
+                        Button {
+                            syncing = true; syncResult = nil
+                            Task {
+                                let n = await History.shared.resync()
+                                syncing = false
+                                syncResult = n == nil ? "Link this TV to the Lumora website first." : n! > 0 ? "Synced · sent \(n!) item\(n! == 1 ? "" : "s") from this TV" : "Synced · everything was already up to date"
+                            }
+                        } label: { Label(syncing ? "Syncing…" : "Sync now", systemImage: "arrow.triangle.2.circlepath") }
+                        .buttonStyle(PillStyle()).disabled(syncing)
+                        if let r = syncResult { Text(r).font(.system(size: 24)).foregroundStyle(Theme.text2) }
+                    }
                 }
                 section("Recently watched") {
                     HStack(spacing: 20) {

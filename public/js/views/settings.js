@@ -8,6 +8,7 @@ import { isNative, nativeApi } from '../native.js';
 import { currentVersion, manualCheck } from '../updater.js';
 import { remote } from '../remote.js';
 import { vpn } from '../vpn.js';
+import { hist } from '../hist.js';
 import { onNative } from '../native.js';
 
 const SECTIONS = [
@@ -157,6 +158,13 @@ export default function settingsView(root, { go }) {
       row('Resume last channel on start', null, toggle('startOnLastChannel')),
       row('Auto-play next episode', null, toggle('autoplayNextEpisode')),
       row('Movie & series language', 'Hide titles labelled in other languages (in search, lists and categories). Titles without a language label always show.', select('vodLang', [['', 'All languages'], ...(lib.vodLangs || []).filter(([l]) => l !== settings.get('vodLang')).concat(settings.get('vodLang') ? [[settings.get('vodLang'), 0]] : []).sort((a, b) => b[1] - a[1]).map(([l, n]) => [l, n ? `${l} only · ${n.toLocaleString()} titles` : `${l} only`])], () => lib.rebuildVod())),
+      row('Sync watch history now', 'Watched episodes, resume points and favourites are shared with your other TVs automatically. Use this if something is missing: it reads everything again and sends what only this TV has.', h('button.btn.ghost', { onclick: async (e) => {
+        const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = 'Syncing…';
+        const n = await hist.resync();
+        b.disabled = false; b.lastChild.textContent = 'Sync now';
+        if (n === null) toast('Link this TV to the Lumora website first (Settings → Remote)', { type: 'error' });
+        else toast(n ? `Synced · sent ${n} item${n === 1 ? '' : 's'} from this TV` : 'Synced · everything was already up to date', { type: 'ok', icon: 'check' });
+      }, html: icon('refresh') + '<span>Sync now</span>' })),
       row('Xtream live format', 'HLS works everywhere; MPEG-TS often starts faster', select('xtreamFormat', [['m3u8', 'HLS (.m3u8)'], ['ts', 'MPEG-TS (.ts)']], () => lib.rebuild())),
       row('Low-latency mode', 'Stay closer to the live edge (may rebuffer more)', toggle('lowLatency')),
       row('Buffer size', null, select('bufferSeconds', [[10, '10 seconds'], [30, '30 seconds'], [60, '60 seconds'], [120, '2 minutes']])),

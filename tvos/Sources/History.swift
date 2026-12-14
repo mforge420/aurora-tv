@@ -66,6 +66,8 @@ final class History {
             year = String(s[r].filter(\.isNumber).suffix(4)); s.replaceSubrange(r, with: " ")
         }
         s = s.replacingOccurrences(of: #"\s+(?:S\d{1,2}|Season\s*\d{1,2})\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"\(\s*US\s*\)"#, with: " ", options: [.regularExpression, .caseInsensitive])   // "Elsbeth (US)" = "Elsbeth"
+        s = undot(s)                                                                                                  // "P.D." = "PD"
         s = s.lowercased().decomposedStringWithCanonicalMapping
             .replacingOccurrences(of: #"\p{M}"#, with: "", options: .regularExpression)       // accents and other marks
         s = s.replacingOccurrences(of: "&", with: " and ")
@@ -73,6 +75,17 @@ final class History {
             .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         return (s, year)
+    }
+    private static let acronym = try! NSRegularExpression(pattern: #"(?<!\p{L})\p{L}(?:\.\p{L})+\.?(?!\p{L})"#)
+    /// "Chicago P.D." → "Chicago PD", "S.W.A.T." → "SWAT"
+    private static func undot(_ s: String) -> String {
+        let ns = s as NSString
+        var out = s
+        for m in acronym.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let r = Range(m.range, in: out)!
+            out.replaceSubrange(r, with: ns.substring(with: m.range).replacingOccurrences(of: ".", with: ""))
+        }
+        return out
     }
     static func movieKey(_ name: String) -> String { "m|" + norm(name).title }
     static func seriesKey(_ name: String) -> String { "s|" + norm(name).title }
@@ -114,6 +127,11 @@ final class History {
         movies = mv; series = se; idKey = idk
         applyAll()
         seedMovies()
+        // titles are matched a little more loosely since 0.16 ("Elsbeth (US)" = "Elsbeth"): sync everything once
+        if Portal.shared.linked, !defaults.bool(forKey: "hist.v2") {
+            defaults.set(true, forKey: "hist.v2")
+            Task { _ = await resync() }
+        }
     }
 
     /// A series page has its episodes: learn their keys, apply what other devices did
@@ -230,6 +248,34 @@ final class History {
         }
         save()
         if !pending.isEmpty && pushTask == nil { await push() }
+    }
+
+    /// "Sync now": read everything on the website again and apply it (newest change wins), then send what this TV has
+    /// that the website has never heard of. Never overwrites a newer change made on another device.
+    /// Returns how many items were sent, or nil when the TV isn't linked to the website.
+    func resync() async -> Int? {
+        guard Portal.shared.linked else { return nil }
+        for _ in 0..<40 where busy { try? await Task.sleep(for: .milliseconds(250)) }
+        since = 0
+        known = [:]
+        await pull()
+        let vod = VODLibrary.shared
+        var sent = 0
+        func offer(_ id: String, _ k: String, _ kind: Character, _ y: String, _ title: String) {
+            guard known[k] == nil, pending[k] == nil else { return }
+            var e = entry(id, k: k, kind: kind, y: y, title: title)
+            let watched = (e.w ?? 0) > 0, fav = e.f == 1, resume = (e.p ?? 0) > 0
+            guard watched || fav || resume else { return }
+            if watched { e.t = e.w! } else if resume, let r = vod.resume[id], r.count > 2 { e.t = r[2] * 1000 }
+            queue(e); sent += 1
+        }
+        for (id, info) in idKey where vod.watched.contains(id) || vod.resume[id] != nil || vod.favs.contains(id) {
+            offer(id, info.k, info.kind, info.y, info.title)
+        }
+        for (id, k) in reg where vod.watched.contains(id) || vod.resume[id] != nil { offer(id, k, "e", "", "") }
+        save()
+        await push()
+        return sent
     }
 
     private func apply(_ id: String, _ e: Entry) {
