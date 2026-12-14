@@ -1,10 +1,9 @@
 {
-    "versionCode": 43,
-    "versionName": "1.0.42",
+    "versionCode": 44,
+    "versionName": "1.0.43",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "Movies & series: choose one language (Settings \u2192 Playback \u2192 Movie & series language) to hide the copies labelled in other languages, in search, lists and categories",
-        "Language tags like \"EN - \" are no longer shown in front of movie and series titles",
-        "VPN: a separate Private key box on the phone page, for Surfshark and other providers that leave it out of the config file"
+        "Series: episodes are now listed one per row with a bigger picture and larger text, easier to follow with the remote",
+        "Movies & series: choose one language (Settings \u2192 Playback \u2192 Movie & series language) to hide the copies in other languages"
     ]
 }

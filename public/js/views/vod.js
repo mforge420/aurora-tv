@@ -275,7 +275,7 @@ async function openSeries(s, { focusEp } = {}) {
         r && h('span.progress', h('i', { style: { width: (r.pos / r.dur * 100) + '%' } }))),
       h('div.ep-text',
         up && h('span.ep-up', 'UP NEXT'),
-        h('b', e.title),
+        h('b', h('span.ep-num', `E${e.episode}`), e.title),
         h('small.ep-state', w ? 'Watched' : r ? left(r) : (e.dur || '')),
         e.plot && h('p.small.muted', e.plot)));
     btn.__ep = e;
