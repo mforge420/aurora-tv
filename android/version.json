@@ -1,9 +1,9 @@
 {
-    "versionCode": 45,
-    "versionName": "1.0.44",
+    "versionCode": 46,
+    "versionName": "1.0.45",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
-        "Shared watch history: watched episodes and movies, resume positions, favourites and the last episode watched follow you across your playlists and devices (TVs linked to your Lumora website)",
+        "Shared watch history: watched episodes and movies, resume positions, favourites and the last episode watched follow you across your playlists and devices (now also with the Apple TV)",
         "Series: episodes listed one per row with a bigger picture and larger text"
     ]
 }
