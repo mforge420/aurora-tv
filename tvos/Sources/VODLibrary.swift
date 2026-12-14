@@ -21,6 +21,12 @@ final class VODLibrary: ObservableObject {
     @Published private(set) var loading = false
     @Published var errorText: String?
     @Published private(set) var version = 0
+    /// Only show movies & series in this language (plus untagged ones); "" = all languages
+    @Published var lang: String = UserDefaults.standard.string(forKey: "vodLang") ?? "" {
+        didSet { UserDefaults.standard.set(lang, forKey: "vodLang"); version += 1; TopShelf.shared.publish() }
+    }
+    private var langCache: [String: String] = [:]
+    private var langCacheVersion = -1
     @Published private(set) var favs: Set<String>
     @Published private(set) var watched: Set<String>
     @Published private(set) var resume: [String: [Double]]      // item id → [position, duration, saved at]
@@ -115,6 +121,26 @@ final class VODLibrary: ObservableObject {
         }
     }
 
+    // MARK: languages
+    /// Language of a title ("" when it isn't labelled), cached per catalog
+    func language(id: String, name: String, group: String) -> String {
+        if langCacheVersion != version { langCache = [:]; langCacheVersion = version }
+        if let l = langCache[id] { return l }
+        let l = Lang.of(name: name, group: group)
+        langCache[id] = l
+        return l
+    }
+    func keep(_ m: Movie) -> Bool { lang.isEmpty || { let l = language(id: m.id, name: m.name, group: m.group); return l.isEmpty || l == lang }() }
+    func keep(_ s: Series) -> Bool { lang.isEmpty || { let l = language(id: s.id, name: s.name, group: s.group); return l.isEmpty || l == lang }() }
+    /// Languages found in the catalog, most titles first
+    var languages: [(String, Int)] {
+        guard let c = catalog else { return [] }
+        var n: [String: Int] = [:]
+        for m in c.movies { let l = language(id: m.id, name: m.name, group: m.group); if !l.isEmpty { n[l, default: 0] += 1 } }
+        for s in c.series { let l = language(id: s.id, name: s.name, group: s.group); if !l.isEmpty { n[l, default: 0] += 1 } }
+        return n.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+
     // MARK: categories
     private var source: Source? { Library.shared.active }
 
@@ -122,7 +148,7 @@ final class VODLibrary: ObservableObject {
         guard let c = catalog else { return [] }
         let hidden = Set((kind == .movies ? source?.hiddenMovies : source?.hiddenSeries) ?? [])
         let websiteOrder = (kind == .movies ? source?.orderMovies : source?.orderSeries) ?? []
-        let groupsOfItems = kind == .movies ? c.movies.map(\.group) : c.series.map(\.group)
+        let groupsOfItems = kind == .movies ? c.movies.filter { keep($0) }.map(\.group) : c.series.filter { keep($0) }.map(\.group)
         var counts: [String: Int] = [:]
         for g in groupsOfItems where !hidden.contains(g) { counts[g, default: 0] += 1 }
         var order: [String] = []
@@ -135,7 +161,7 @@ final class VODLibrary: ObservableObject {
         let cont = continueItems(kind).count
         if cont > 0 { out.append(GroupInfo(name: Self.continueGroup, count: cont)) }
         out.append(GroupInfo(name: Self.recentGroup, count: min(all, 200)))
-        let rated = kind == .movies ? c.movies.filter { Self.score($0.id, $0.rating) != nil }.count : c.series.filter { Self.score($0.id, $0.rating) != nil }.count
+        let rated = kind == .movies ? c.movies.filter { keep($0) && Self.score($0.id, $0.rating) != nil }.count : c.series.filter { keep($0) && Self.score($0.id, $0.rating) != nil }.count
         if rated > 0 { out.append(GroupInfo(name: Self.topGroup, count: min(rated, 200))) }
         out.append(GroupInfo(name: Self.favGroup, count: kind == .movies ? c.movies.filter { favs.contains($0.id) }.count : c.series.filter { favs.contains($0.id) }.count))
         out.append(GroupInfo(name: Self.allGroup, count: all))
@@ -145,14 +171,15 @@ final class VODLibrary: ObservableObject {
     func movies(in group: String) -> [Movie] {
         guard let c = catalog else { return [] }
         let hidden = Set(source?.hiddenMovies ?? [])
-        let list = c.movies.filter { !hidden.contains($0.group) }
+        let mine = c.movies.filter { !hidden.contains($0.group) }       // continue watching & favourites: every language
+        let list = mine.filter { keep($0) }
         switch group {
-        case Self.continueGroup: return continueItems(.movies).compactMap { id in list.first { $0.id == id } }
+        case Self.continueGroup: return continueItems(.movies).compactMap { id in mine.first { $0.id == id } }
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
         case Self.topGroup:
             let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
             return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
-        case Self.favGroup: return list.filter { favs.contains($0.id) }
+        case Self.favGroup: return mine.filter { favs.contains($0.id) }
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }
         }
@@ -161,14 +188,15 @@ final class VODLibrary: ObservableObject {
     func series(in group: String) -> [Series] {
         guard let c = catalog else { return [] }
         let hidden = Set(source?.hiddenSeries ?? [])
-        let list = c.series.filter { !hidden.contains($0.group) }
+        let mine = c.series.filter { !hidden.contains($0.group) }
+        let list = mine.filter { keep($0) }
         switch group {
-        case Self.continueGroup: return recentSeries.compactMap { id in list.first { $0.id == id } }
+        case Self.continueGroup: return recentSeries.compactMap { id in mine.first { $0.id == id } }
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
         case Self.topGroup:
             let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
             return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
-        case Self.favGroup: return list.filter { favs.contains($0.id) }
+        case Self.favGroup: return mine.filter { favs.contains($0.id) }
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }
         }

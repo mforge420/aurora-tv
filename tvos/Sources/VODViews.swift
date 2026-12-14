@@ -6,7 +6,7 @@ enum VODTarget: Hashable {
     case movie(Movie)
     case series(Series)
     var id: String { switch self { case .movie(let m): return m.id; case .series(let s): return s.id } }
-    var title: String { switch self { case .movie(let m): return m.name; case .series(let s): return s.name } }
+    var title: String { switch self { case .movie(let m): return Lang.strip(m.name); case .series(let s): return Lang.strip(s.name) } }
     var poster: String? { switch self { case .movie(let m): return m.poster; case .series(let s): return s.poster } }
     var rating: Double? { switch self { case .movie(let m): return realScore(m.rating); case .series(let s): return realScore(s.rating) } }
     var added: Double? { switch self { case .movie(let m): return m.added; case .series(let s): return s.added } }
@@ -243,7 +243,7 @@ struct MovieDetailView: View {
             HStack(alignment: .top, spacing: 60) {
                 PosterImage(url: movie.poster, title: movie.name, width: 360, height: 540).clipShape(RoundedRectangle(cornerRadius: 18))
                 VStack(alignment: .leading, spacing: 22) {
-                    Text(movie.name).font(.system(size: 60, weight: .heavy)).lineLimit(2)
+                    Text(Lang.strip(movie.name)).font(.system(size: 60, weight: .heavy)).lineLimit(2)
                     Text(meta).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.text2)
                     if let r = ratings.get(movie.id), !r.isEmpty { ExternalRatingsRow(r: r) }
                     if let p = info.plot { Text(p).font(.system(size: 26)).lineLimit(6).foregroundStyle(.white.opacity(0.9)) }
@@ -305,7 +305,7 @@ struct SeriesDetailView: View {
                     Button { vod.toggleFav(series.id) } label: { Label(vod.favs.contains(series.id) ? "Favorite" : "Add to favorites", systemImage: vod.favs.contains(series.id) ? "star.fill" : "star") }.buttonStyle(PillStyle())
                 }
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(series.name).font(.system(size: 54, weight: .heavy)).lineLimit(1)
+                    Text(Lang.strip(series.name)).font(.system(size: 54, weight: .heavy)).lineLimit(1)
                     Text([info.year ?? series.year, info.genre, ratings.get(series.id)?.imdb == nil ? (info.rating ?? realScore(series.rating).map { String(format: "%.1f", $0) }).map { "★ \($0)" } : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                         .font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.text2)
                     if let r = ratings.get(series.id), !r.isEmpty { ExternalRatingsRow(r: r) }

@@ -57,14 +57,15 @@ struct SearchView: View {
         searching = true
         defer { searching = false }
         Task { await vod.ensureLoaded() }            // movies & series become searchable once loaded
-        let chans = lib.channels, cat = vod.catalog, data = epg.data
+        let chans = lib.channels, cat = vod.catalog, data = epg.data, want = vod.lang
         let r = await Task.detached(priority: .userInitiated) { () -> Results in
             func hit(_ s: String) -> Bool { let n = Self.norm(s); return words.allSatisfy { n.contains($0) } }
+            func ok(_ name: String, _ group: String) -> Bool { want.isEmpty || { let l = Lang.of(name: name, group: group); return l.isEmpty || l == want }() }
             var out = Results()
             out.channels = Array(chans.lazy.filter { hit($0.name) }.prefix(40))
             if let c = cat {
-                out.movies = Array(c.movies.lazy.filter { hit($0.name) }.prefix(40))
-                out.series = Array(c.series.lazy.filter { hit($0.name) }.prefix(40))
+                out.movies = Array(c.movies.lazy.filter { hit($0.name) && ok($0.name, $0.group) }.prefix(40))
+                out.series = Array(c.series.lazy.filter { hit($0.name) && ok($0.name, $0.group) }.prefix(40))
             }
             if let d = data {
                 // programmes airing now or in the next 24 h whose title matches (each title text checked once)

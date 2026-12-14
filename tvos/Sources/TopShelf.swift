@@ -92,10 +92,10 @@ final class TopShelf: ObservableObject {
         let continueItems = cont.sorted { $0.0 > $1.0 }.prefix(15).map(\.1)
 
         let hiddenM = Set(Library.shared.active?.hiddenMovies ?? []), hiddenS = Set(Library.shared.active?.hiddenSeries ?? [])
-        let newMovies = c.movies.filter { !hiddenM.contains($0.group) && $0.poster != nil && movies[$0.id] != nil }
+        let newMovies = c.movies.filter { !hiddenM.contains($0.group) && vod.keep($0) && $0.poster != nil && movies[$0.id] != nil }
             .sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)
             .map { TopShelfData.Item(id: $0.id, title: Self.clean($0.name), image: $0.poster, progress: nil, link: link("movie", $0.id)) }
-        let newSeries = c.series.filter { !hiddenS.contains($0.group) && $0.poster != nil }
+        let newSeries = c.series.filter { !hiddenS.contains($0.group) && vod.keep($0) && $0.poster != nil }
             .sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)
             .map { TopShelfData.Item(id: $0.id, title: Self.clean($0.name), image: $0.poster, progress: nil, link: link("series", $0.id)) }
 
@@ -108,7 +108,7 @@ final class TopShelf: ObservableObject {
 
     /// "4K-NF - Better Call Saul (US)" → "Better Call Saul (US)"
     static func clean(_ name: String) -> String {
-        let t = name.replacingOccurrences(of: #"^\s*(?:\|[^|]{1,12}\|\s*|[A-Z0-9]{2,6}(?:[-+ ][A-Z0-9]{1,6})?\s*[-|•]\s+)+"#, with: "", options: .regularExpression)
+        let t = Lang.strip(name).replacingOccurrences(of: #"^\s*(?:\|[^|]{1,12}\|\s*|[A-Z0-9]{2,6}(?:[-+ ][A-Z0-9]{1,6})?\s*[-|•]\s+)+"#, with: "", options: .regularExpression)
         return t.isEmpty ? name : t
     }
 

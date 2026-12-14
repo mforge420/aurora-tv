@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var confirmRemove: Source?
     @ObservedObject private var shelf = TopShelf.shared
     @ObservedObject private var reminders = Reminders.shared
+    @ObservedObject private var vod = VODLibrary.shared
 
     var body: some View {
         ScrollView {
@@ -50,6 +51,26 @@ struct SettingsView: View {
                     if let n = lib.active?.hiddenLive.count, n > 0 {
                         Text("\(n) more hidden on the Lumora website (change those there).").font(.system(size: 22)).foregroundStyle(Theme.muted)
                     }
+                }
+                section("Movie & series language") {
+                    Text("Hide movies and series labelled in other languages (in search, lists, categories and Top Shelf). Titles without a language label always show.")
+                        .font(.system(size: 24)).foregroundStyle(Theme.text2)
+                    let found = vod.languages
+                    let options = Array(found.prefix(6)) + (vod.lang.isEmpty || found.prefix(6).contains { $0.0 == vod.lang } ? [] : [(vod.lang, 0)])
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 20) {
+                            Button { vod.lang = "" } label: { Label("All languages", systemImage: vod.lang.isEmpty ? "checkmark" : "globe") }
+                                .buttonStyle(PillStyle(primary: vod.lang.isEmpty))
+                            ForEach(options, id: \.0) { l, n in
+                                Button { vod.lang = l } label: {
+                                    Label(n > 0 ? "\(l) only · \(n.formatted())" : "\(l) only", systemImage: vod.lang == l ? "checkmark" : "character.bubble")
+                                }
+                                .buttonStyle(PillStyle(primary: vod.lang == l))
+                            }
+                        }
+                        .padding(.vertical, 12).padding(.horizontal, 6)
+                    }
+                    if found.isEmpty { Text("Open Movies or Series once so Lumora can see which languages your playlist has.").font(.system(size: 22)).foregroundStyle(Theme.muted) }
                 }
                 section("Recently watched") {
                     HStack(spacing: 20) {
