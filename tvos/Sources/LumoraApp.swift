@@ -81,6 +81,7 @@ struct RootView: View {
             openLink()
             // the Top Shelf shows movies & series: have the catalog ready (from the cache when possible)
             Task { await vod.ensureLoaded(); TopShelf.shared.publish() }
+            History.shared.start()
             switch UserDefaults.standard.string(forKey: "screen") {
             case "guide": tab = 1
             case "sports": tab = 2

@@ -342,6 +342,7 @@ struct SeriesDetailView: View {
         .task {
             Task { await ratings.load(id: series.id, title: series.name, year: series.year, type: "series") }
             info = await vod.detail(series)
+            History.shared.episodes(series, info.episodes)   // shared history: learn these episodes, apply other devices' marks
             loaded = true
             // start on the season of the next unwatched episode
             if let next = info.episodes.first(where: { !vod.watched.contains($0.id) }) { season = next.season }

@@ -177,6 +177,22 @@ final class Portal: ObservableObject {
         return r.0
     }
 
+    /// Shared watch history: changes stored on the website since `since` (nil when not linked or unreachable)
+    func historyFetch(since: Double) async -> Data? {
+        guard enabled, claimed, let url = URL(string: base + "/api/device/history?since=\(Int64(max(0, since)))"), let t = token else { return nil }
+        var r = URLRequest(url: url)
+        r.timeoutInterval = 20
+        r.setValue("Bearer " + t, forHTTPHeaderField: "Authorization")
+        guard let (data, resp) = try? await Net.session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+    /// Sends history entries; true when the website stored them
+    func historySend(_ items: [[String: Any]]) async -> Bool {
+        guard enabled, claimed, let r = try? await request("POST", "/api/device/history", body: ["items": items]) else { return false }
+        return r.1 == 200
+    }
+    var linked: Bool { enabled && claimed }
+
     private func info() -> [String: Any] {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         return ["version": "tvOS \(v)", "model": "Apple TV · tvOS \(UIDevice.current.systemVersion)"]

@@ -17,7 +17,7 @@ final class VODLibrary: ObservableObject {
     static let topGroup = "☆ Top rated"
     static let allGroup = "All"
 
-    @Published private(set) var catalog: VODCatalog?
+    @Published private(set) var catalog: VODCatalog? { didSet { History.shared.catalogChanged() } }
     @Published private(set) var loading = false
     @Published var errorText: String?
     @Published private(set) var version = 0
@@ -31,6 +31,9 @@ final class VODLibrary: ObservableObject {
     @Published private(set) var watched: Set<String>
     @Published private(set) var resume: [String: [Double]]      // item id → [position, duration, saved at]
     @Published private(set) var recentSeries: [String]           // series ids, most recent first
+    private(set) var watchedAt: [String: Double]                  // item id → when it was marked watched (ms)
+    private var seriesAt: [String: Double]                        // series id → last episode started (ms)
+    private var historyDirty = false
     /// A movie / series page to open (Top Shelf link); the matching browser opens it and clears this
     @Published var openRequest: VODTarget?
     private var sourceId: String?
@@ -42,6 +45,8 @@ final class VODLibrary: ObservableObject {
         watched = Set(d.stringArray(forKey: "vod.watched") ?? [])
         resume = (d.dictionary(forKey: "vod.resume") as? [String: [Double]]) ?? [:]
         recentSeries = d.stringArray(forKey: "vod.recentSeries") ?? []
+        watchedAt = (d.dictionary(forKey: "vod.watchedAt") as? [String: Double]) ?? [:]
+        seriesAt = (d.dictionary(forKey: "vod.seriesAt") as? [String: Double]) ?? [:]
     }
 
     // MARK: loading
@@ -229,6 +234,7 @@ final class VODLibrary: ObservableObject {
     func toggleFav(_ id: String) {
         if favs.contains(id) { favs.remove(id) } else { favs.insert(id) }
         d.set(Array(favs), forKey: "vod.favs"); version += 1
+        History.shared.changed(id)
     }
     func progress(_ id: String) -> Double? {
         guard let r = resume[id], r.count >= 2, r[1] > 0 else { return nil }
@@ -242,18 +248,67 @@ final class VODLibrary: ObservableObject {
         if position < 30 { return }
         resume[id] = [position, duration, Date().timeIntervalSince1970]
         d.set(resume, forKey: "vod.resume")
-        if let s = seriesId { noteSeries(s) }
+        History.shared.changed(id)
+        if let s = seriesId { noteSeries(s, episode: id) }
         TopShelf.shared.publish()
     }
-    func noteSeries(_ sid: String) {
+    func noteSeries(_ sid: String, episode: String? = nil) {
+        let first = recentSeries.first == sid
         recentSeries = [sid] + recentSeries.filter { $0 != sid }
         if recentSeries.count > 40 { recentSeries = Array(recentSeries.prefix(40)) }
         d.set(recentSeries, forKey: "vod.recentSeries")
+        seriesAt[sid] = Date().timeIntervalSince1970 * 1000
+        d.set(seriesAt, forKey: "vod.seriesAt")
+        if !first || episode != nil { History.shared.changed(sid, episode: episode) }
     }
     func setWatched(_ id: String, _ on: Bool) {
-        if on { watched.insert(id); resume[id] = nil } else { watched.remove(id) }
+        if on { watched.insert(id); resume[id] = nil; watchedAt[id] = Date().timeIntervalSince1970 * 1000 } else { watched.remove(id); watchedAt[id] = nil }
         d.set(Array(watched), forKey: "vod.watched")
+        d.set(watchedAt, forKey: "vod.watchedAt")
         d.set(resume, forKey: "vod.resume")
+        version += 1
+        TopShelf.shared.publish()
+        History.shared.changed(id)
+    }
+
+    // MARK: shared history (from other devices / playlists): no echo back to History
+    /// A movie or episode as another device left it, if that's newer than what this TV has
+    func applyHistory(id: String, t: Double, watchedAt w: Double, position: Double, duration: Double, fav: Int?) {
+        let local = max(watchedAt[id] ?? 0, (resume[id].flatMap { $0.count > 2 ? $0[2] : nil } ?? 0) * 1000)
+        if local < t {
+            if w > 0 {
+                if !watched.contains(id) { watched.insert(id) }
+                watchedAt[id] = w; resume[id] = nil
+            } else {
+                if watched.contains(id) { watched.remove(id) }
+                watchedAt[id] = nil
+                resume[id] = position > 0 && duration > 0 ? [position, duration, t / 1000] : nil
+            }
+            historyDirty = true
+        }
+        applyFav(id, fav)
+    }
+    func applyHistory(seriesId id: String, fav: Int?, lastAt: Double?) {
+        applyFav(id, fav)
+        if let t = lastAt, (seriesAt[id] ?? 0) < t {
+            seriesAt[id] = t
+            var list = recentSeries.filter { $0 != id } + [id]
+            list.sort { (seriesAt[$0] ?? 0) > (seriesAt[$1] ?? 0) }
+            recentSeries = Array(list.prefix(40))
+            historyDirty = true
+        }
+    }
+    private func applyFav(_ id: String, _ f: Int?) {
+        if f == 1, !favs.contains(id) { favs.insert(id); historyDirty = true }
+        if f == 0, favs.contains(id) { favs.remove(id); historyDirty = true }
+    }
+    /// Saves what applyHistory changed and refreshes the screens
+    func commitHistory() {
+        guard historyDirty else { return }
+        historyDirty = false
+        d.set(Array(favs), forKey: "vod.favs"); d.set(Array(watched), forKey: "vod.watched")
+        d.set(watchedAt, forKey: "vod.watchedAt"); d.set(resume, forKey: "vod.resume")
+        d.set(recentSeries, forKey: "vod.recentSeries"); d.set(seriesAt, forKey: "vod.seriesAt")
         version += 1
         TopShelf.shared.publish()
     }
