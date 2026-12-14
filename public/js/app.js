@@ -9,6 +9,7 @@ import { isNative, nativeApi } from './native.js';
 import { autoCheck } from './updater.js';
 import { remote } from './remote.js';
 import { vpn } from './vpn.js';
+import { hist } from './hist.js';
 
 const VIEWS = {
   live: { label: 'Live TV', icon: 'live', load: () => import('./views/live.js') },

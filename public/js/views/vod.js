@@ -1,3 +1,4 @@
+import { hist } from '../hist.js';
 import { stripLangTag } from '../lang.js';
 import { h, esc, fmtDuration, nameGradient, initials, store, debounce, rem } from '../util.js';
 import { imgUrl } from '../util.js';
@@ -205,6 +206,7 @@ async function openSeries(s, { focusEp } = {}) {
   if (backdrop) hero.append(h('img', { src: imgUrl(backdrop, 1280), alt: '', referrerpolicy: 'no-referrer', onload: (e) => e.target.classList.add('ok'), onerror: (e) => e.target.remove() }));
   const sNums = [...seasons.keys()].sort((a, b) => a - b);
   const flat = sNums.flatMap((n) => seasons.get(n));
+  hist.episodes(s, flat);   // shared history: learn these episodes, apply what other devices watched
   // ---- watched state: what to continue, what's up next
   const stamp = (e) => Math.max(lib.resume[e.id]?.t || 0, lib.watched[e.id] || 0);
   function nextUp() {

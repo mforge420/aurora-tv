@@ -106,6 +106,9 @@ function ensureSchema(env) {
       env.DB.prepare('CREATE INDEX IF NOT EXISTS assign_device ON assign (device_id)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS aliases (old_id TEXT PRIMARY KEY, playlist_id TEXT NOT NULL)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'),
+      // shared watch history across TVs and playlists: k = normalised title key, t = when it changed on the TV, u = when stored here
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS history (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL, u INTEGER NOT NULL)'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS history_u ON history (u)'),
     ]);
     // v3: category order per playlist
     const cols = (await env.DB.prepare('PRAGMA table_info(library)').all()).results;
@@ -668,6 +671,34 @@ async function handleDevice(req, env, path) {
   if (path === '/api/device/ratings' && req.method === 'GET' && d.claimed) {
     const q = Object.fromEntries(new URL(req.url).searchParams);
     return json(await lookupRatings(env, { t: str(q.t, 200), y: str(q.y, 4), type: q.type, imdb: str(q.imdb, 12) }));
+  }
+  // Shared watch history: watched marks, resume positions, favourites and last episode, matched by title
+  if (path === '/api/device/history' && d.claimed) {
+    if (req.method === 'GET') {
+      const since = Number(new URL(req.url).searchParams.get('since')) || 0;
+      const LIMIT = 2000;
+      const rows = (await env.DB.prepare('SELECT k, v, t, u FROM history WHERE u > ? ORDER BY u LIMIT ?').bind(since, LIMIT).all()).results;
+      return json({ items: rows.map((r) => ({ ...parseJson(r.v, {}), k: r.k, t: r.t })), next: rows.length ? rows[rows.length - 1].u : since, more: rows.length === LIMIT });
+    }
+    if (req.method === 'POST') {
+      const b = await body(req);
+      const num = (x, max) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0; };
+      let u = now() * 1000;      // microsecond-ish order of arrival, for "changes since"
+      const stmts = [];
+      for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 500)) {
+        const k = str(it?.k, 300), t = Math.min(num(it?.t, 9e15), now() + 60e3);
+        if (!k || !/^[mes]\|/.test(k) || !t) continue;
+        const v = { w: num(it.w, 9e15), p: num(it.p, 1e6), d: num(it.d, 1e6) };
+        if (it.f === 0 || it.f === 1) v.f = it.f;
+        if (it.y) v.y = str(it.y, 4);
+        if (it.n) v.n = str(it.n, 30);
+        if (it.title) v.title = str(it.title, 200);
+        stmts.push(env.DB.prepare('INSERT INTO history (k, v, t, u) VALUES (?,?,?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t, u = excluded.u WHERE excluded.t > history.t')
+          .bind(k, JSON.stringify(v), t, u++));
+      }
+      for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+      return json({ ok: true, stored: stmts.length });
+    }
   }
   return err(404, 'Not found');
 }

@@ -294,6 +294,7 @@ class Library extends Emitter {
     this.favs.has(id) ? this.favs.delete(id) : this.favs.add(id);
     store.set('favs', [...this.favs]);
     this.emit('favs');
+    this.onHist?.(id);
     return this.favs.has(id);
   }
   isFav(id) { return this.favs.has(id); }
@@ -319,17 +320,20 @@ class Library extends Emitter {
     if (pos < 30 || pos > dur - 60) delete this.resume[id];
     else this.resume[id] = { pos, dur, t: Date.now(), meta: meta || this.resume[id]?.meta };
     store.set('resume', this.resume);
+    this.onHist?.(id);
   }
   markWatched(id, on = true) {
     if (on) { this.watched[id] = Date.now(); delete this.resume[id]; store.set('resume', this.resume); }
     else delete this.watched[id];
     store.set('watched', this.watched);
     this.emit('watched');
+    this.onHist?.(id);
   }
   isWatched(id) { return !!this.watched[id]; }
   noteSeries(seriesId, ep) {
     this.seriesProg[seriesId] = { ep: ep.id, label: `S${ep.season} E${ep.episode}`, t: Date.now() };
     store.set('seriesProg', this.seriesProg);
+    this.onHist?.(seriesId);
   }
   continueWatching() {
     return Object.entries(this.resume).sort((a, b) => b[1].t - a[1].t).map(([id, r]) => ({ item: this.byId.get(id) || this.resume[id].meta, r, id })).filter((x) => x.item);

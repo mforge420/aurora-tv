@@ -1,2 +1,2 @@
-- Series: episodes are now listed one per row with a bigger picture and larger text, easier to follow with the remote
-- Movies & series: choose one language (Settings → Playback → Movie & series language) to hide the copies in other languages
+- Shared watch history: watched episodes and movies, resume positions, favourites and the last episode watched follow you across your playlists and devices (TVs linked to your Lumora website)
+- Series: episodes listed one per row with a bigger picture and larger text
