@@ -82,26 +82,88 @@ enum Lang {
         }
         return nil
     }
-    private static func fromWords(_ text: String) -> String? {
-        for w in text.uppercased().split(whereSeparator: { !$0.isLetter }) { if let l = words[String(w)] { return l } }
+
+    /// Extra codes that only mean a language inside a category label ("|IN| KANNADA", "QC║ QUÉBEC", "|SCA| NORDIC")
+    static let groupCodes: [String: String] = [
+        "IN": "Hindi", "IS": "Icelandic", "QC": "French", "SCA": "Nordic", "SC": "Nordic", "LA": "Spanish", "BE": "Dutch", "MT": "Maltese", "AF": "African",
+    ]
+    /// Countries, regions and languages named in category labels ("SRS - ITALY", "SRS | RAMADAN EGYPT 26", "|IN| KANNADA MOVIES")
+    static let places: [String: String] = [
+        "INDIA": "Hindi", "BOLLYWOOD": "Hindi", "KANNADA": "Kannada", "GUJARATI": "Gujarati", "MARATHI": "Marathi", "MAHARATI": "Marathi", "TELEGU": "Telugu",
+        "PAKISTAN": "Urdu", "IRAN": "Persian", "SPAIN": "Spanish", "LATINO": "Spanish", "MEXICO": "Spanish", "ITALY": "Italian", "GERMANY": "German",
+        "FRANCE": "French", "QUEBEC": "French", "QUÉBEC": "French", "QUEBECOIS": "French", "QUÉBÉCOIS": "French", "NETHERLAND": "Dutch", "NETHERLANDS": "Dutch", "HOLLAND": "Dutch",
+        "PORTUGAL": "Portuguese", "GREECE": "Greek", "ALBANIA": "Albanian", "KOSOVA": "Albanian", "KOSOVO": "Albanian", "SWEDEN": "Swedish", "NORWAY": "Norwegian",
+        "DENMARK": "Danish", "DANMARK": "Danish", "FINLAND": "Finnish", "NORDIC": "Nordic", "SCANDINAVIA": "Nordic", "POLAND": "Polish", "POLSKA": "Polish", "POLSKIE": "Polish",
+        "HUNGARY": "Hungarian", "HUNGARIA": "Hungarian", "ROMANIA": "Romanian", "BULGARIA": "Bulgarian", "RUSSIA": "Russian", "UKRAINE": "Ukrainian",
+        "TURKEY": "Turkish", "TURKIYE": "Turkish", "MALAYSIA": "Malay", "INDONESIA": "Indonesian", "THAILAND": "Thai", "JAPAN": "Japanese", "KOREA": "Korean",
+        "CHINA": "Chinese", "PHILIPPINES": "Filipino", "PINOY": "Filipino", "VIETNAM": "Vietnamese", "MALTA": "Maltese", "AFRICA": "African", "AFRICAN": "African",
+        "SVENSKA": "Swedish", "SVENSK": "Swedish", "DANSKE": "Danish", "DANSK": "Danish", "NORGE": "Norwegian", "NORSK": "Norwegian", "SUOMEN": "Finnish", "SUOMI": "Finnish",
+        "ICELAND": "Icelandic", "ÍSLANDS": "Icelandic", "ISLANDS": "Icelandic", "ESPAÑA": "Spanish", "ESPANA": "Spanish", "ITALIA": "Italian", "TURKSIH": "Turkish",
+        "SOMALIA": "Somali", "ODIA": "Odia", "MARATHIA": "Marathi", "DEUTSCHLAND": "German", "JOYN": "German", "VIAPLAY": "Nordic",
+        "RAMADAN": "Arabic", "ARABIA": "Arabic", "MENA": "Arabic", "KHALIJI": "Arabic", "MAGHREB": "Arabic", "EGYPT": "Arabic", "SHAHID": "Arabic",
+    ]
+    /// A script other than Latin says it outright
+    private static let scripts: [(NSRegularExpression, String)] = ([
+        (#"\p{Script=Arabic}"#, "Arabic"), (#"\p{Script=Cyrillic}"#, "Russian"), (#"\p{Script=Greek}"#, "Greek"), (#"\p{Script=Hebrew}"#, "Hebrew"),
+        (#"\p{Script=Devanagari}"#, "Hindi"), (#"\p{Script=Thai}"#, "Thai"), (#"\p{Script=Hangul}"#, "Korean"),
+        (#"[\p{Script=Hiragana}\p{Script=Katakana}]"#, "Japanese"), (#"\p{Script=Han}"#, "Chinese"),
+    ] as [(String, String)]).map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+    private static func fromScript(_ g: String) -> String? {
+        let r = NSRange(location: 0, length: (g as NSString).length)
+        return scripts.first { $0.0.firstMatch(in: g, range: r) != nil }?.1
+    }
+    private static func groupCode(_ c: String) -> String? { codes[c] ?? groupCodes[c] }
+    private static let token = try! NSRegularExpression(pattern: "[A-Za-zÀ-ÿ]+")
+    private static let codeLike = try! NSRegularExpression(pattern: "^[A-Z]{2,5}$")
+    private static let openers = Set("[(|║/"), closers = Set("])|║:-–/")
+    /// Capitalised codes set off by brackets or separators: "[EN]", "|IN|", "EN║", "SRS | EN - …"
+    private static func markedCodes(_ g: String) -> [String] {
+        let ns = g as NSString
+        var out: [String] = []
+        for m in token.matches(in: g, range: NSRange(location: 0, length: ns.length)) {
+            let c = ns.substring(with: m.range)
+            guard codeLike.firstMatch(in: c, range: NSRange(location: 0, length: (c as NSString).length)) != nil else { continue }
+            let before = ns.substring(to: m.range.location).trimmingCharacters(in: .whitespaces)
+            let after = ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespaces)
+            let b = before.last, a = after.first
+            let okBefore = b == nil || openers.contains(b!) || (b == "-" && after.isEmpty)
+            let okAfter = a == nil || closers.contains(a!)
+            if okBefore && okAfter { out.append(c) }
+        }
+        return out
+    }
+    private static func fromPlaces(_ g: String) -> String? {
+        for w in g.uppercased().split(whereSeparator: { !$0.isLetter }) { let t = String(w); if let l = words[t] ?? places[t] { return l } }
         return nil
     }
+    private static let multi = try! NSRegularExpression(pattern: "MULTI", options: .caseInsensitive)
 
     private static var groupCache: [String: String] = [:]
     private static let lock = NSLock()
 
-    /// Language of a category ("" when it doesn't say)
+    /// Language of a category ("" when it doesn't say, or says it's mixed)
     static func group(_ g: String) -> String {
         lock.lock(); defer { lock.unlock() }
         if let l = groupCache[g] { return l }
-        var l = fromTag(g)?.0 ?? fromFlag(g) ?? fromWords(g) ?? ""
-        // a leading code without a separator: "AR NETFLIX", "FR FILMS"
-        if l.isEmpty, let c = capture(leadCode, g), let x = codes[c] { l = x }
-        if l.isEmpty, let m = trailing.firstMatch(in: g, range: NSRange(location: 0, length: (g as NSString).length)) {
-            l = codes[(g as NSString).substring(with: m.range(at: 1))] ?? ""
-        }
+        let l = detectGroup(g)
         groupCache[g] = l
         return l
+    }
+    private static func detectGroup(_ g: String) -> String {
+        let ns = g as NSString, all = NSRange(location: 0, length: ns.length)
+        let marked = markedCodes(g)
+        let first = token.firstMatch(in: g, range: all).map { ns.substring(with: $0.range) }
+        // a code at the very start: "EN - …", "|IN| …", "EN║ …", "EN ✪ MULTI-SUB", "AR NETFLIX"
+        if let l = fromTag(g)?.0 { return l }
+        if let f = first, marked.first == f, let l = groupCode(f) { return l }
+        if let c = capture(leadCode, g), let l = groupCode(c) { return l }
+        // "[MULTISUB]", "MULTI║ NETFLIX", "MULTI-LANG": mixed, each title decides
+        if multi.firstMatch(in: g, range: all) != nil { return "" }
+        if let l = fromFlag(g) ?? fromScript(g) ?? fromPlaces(g) { return l }
+        for c in marked { if let l = groupCode(c) { return l } }
+        // a trailing code: "Séries FR", "Netflix | EN"
+        if let m = trailing.firstMatch(in: g, range: all), let l = groupCode(ns.substring(with: m.range(at: 1))) { return l }
+        return ""
     }
 
     /// Language of a movie or series: its title's tag first, then its category ("" = unknown)

@@ -70,24 +70,71 @@ function fromTag(text) {
   }
   return '';
 }
-function fromWords(text) {
-  for (const t of (text || '').toUpperCase().split(/[^A-ZÀ-ÿ]+/)) if (WORDS[t]) return WORDS[t];
+
+// extra codes that only mean a language inside a category label ("|IN| KANNADA", "QC║ QUÉBEC", "|SCA| NORDIC")
+const GROUP_CODES = { IN: 'Hindi', IS: 'Icelandic', QC: 'French', SCA: 'Nordic', SC: 'Nordic', LA: 'Spanish', BE: 'Dutch', MT: 'Maltese', AF: 'African' };
+// countries, regions and languages named in category labels ("SRS - ITALY", "SRS | RAMADAN EGYPT 26", "|IN| KANNADA MOVIES")
+const PLACES = {
+  INDIA: 'Hindi', BOLLYWOOD: 'Hindi', KANNADA: 'Kannada', GUJARATI: 'Gujarati', MARATHI: 'Marathi', MAHARATI: 'Marathi', TELEGU: 'Telugu',
+  PAKISTAN: 'Urdu', IRAN: 'Persian', SPAIN: 'Spanish', LATINO: 'Spanish', MEXICO: 'Spanish', ITALY: 'Italian', GERMANY: 'German',
+  FRANCE: 'French', QUEBEC: 'French', QUÉBEC: 'French', QUEBECOIS: 'French', QUÉBÉCOIS: 'French', NETHERLAND: 'Dutch', NETHERLANDS: 'Dutch', HOLLAND: 'Dutch',
+  PORTUGAL: 'Portuguese', GREECE: 'Greek', ALBANIA: 'Albanian', KOSOVA: 'Albanian', KOSOVO: 'Albanian', SWEDEN: 'Swedish', NORWAY: 'Norwegian',
+  DENMARK: 'Danish', DANMARK: 'Danish', FINLAND: 'Finnish', NORDIC: 'Nordic', SCANDINAVIA: 'Nordic', POLAND: 'Polish', POLSKA: 'Polish', POLSKIE: 'Polish',
+  HUNGARY: 'Hungarian', HUNGARIA: 'Hungarian', ROMANIA: 'Romanian', BULGARIA: 'Bulgarian', RUSSIA: 'Russian', UKRAINE: 'Ukrainian',
+  TURKEY: 'Turkish', TURKIYE: 'Turkish', MALAYSIA: 'Malay', INDONESIA: 'Indonesian', THAILAND: 'Thai', JAPAN: 'Japanese', KOREA: 'Korean',
+  CHINA: 'Chinese', PHILIPPINES: 'Filipino', PINOY: 'Filipino', VIETNAM: 'Vietnamese', MALTA: 'Maltese', AFRICA: 'African', AFRICAN: 'African',
+  SVENSKA: 'Swedish', SVENSK: 'Swedish', DANSKE: 'Danish', DANSK: 'Danish', NORGE: 'Norwegian', NORSK: 'Norwegian', SUOMEN: 'Finnish', SUOMI: 'Finnish',
+  ICELAND: 'Icelandic', ÍSLANDS: 'Icelandic', ISLANDS: 'Icelandic', ESPAÑA: 'Spanish', ESPANA: 'Spanish', ITALIA: 'Italian', TURKSIH: 'Turkish',
+  SOMALIA: 'Somali', ODIA: 'Odia', MARATHIA: 'Marathi', DEUTSCHLAND: 'German', JOYN: 'German', VIAPLAY: 'Nordic',
+  RAMADAN: 'Arabic', ARABIA: 'Arabic', MENA: 'Arabic', KHALIJI: 'Arabic', MAGHREB: 'Arabic', EGYPT: 'Arabic', SHAHID: 'Arabic',
+};
+// a script other than Latin says it outright
+const SCRIPTS = [
+  [/\p{Script=Arabic}/u, 'Arabic'], [/\p{Script=Cyrillic}/u, 'Russian'], [/\p{Script=Greek}/u, 'Greek'], [/\p{Script=Hebrew}/u, 'Hebrew'],
+  [/\p{Script=Devanagari}/u, 'Hindi'], [/\p{Script=Thai}/u, 'Thai'], [/\p{Script=Hangul}/u, 'Korean'],
+  [/[\p{Script=Hiragana}\p{Script=Katakana}]/u, 'Japanese'], [/\p{Script=Han}/u, 'Chinese'],
+];
+const fromScript = (t) => { for (const [re, l] of SCRIPTS) if (re.test(t)) return l; return ''; };
+const groupCode = (c) => CODES[c] || GROUP_CODES[c] || '';
+const OPEN = '[(|║/', CLOSE = '])|║:-–/';
+/** capitalised codes set off by brackets or separators: "[EN]", "|IN|", "EN║", "SRS | EN - …" */
+function markedCodes(g) {
+  const out = [];
+  for (const m of g.matchAll(/[A-Za-zÀ-ÿ]+/g)) {
+    const c = m[0];
+    if (!/^[A-Z]{2,5}$/.test(c)) continue;
+    const before = g.slice(0, m.index).trimEnd(), after = g.slice(m.index + c.length).trimStart();
+    const b = before.slice(-1), a = after.charAt(0);
+    if ((!b || OPEN.includes(b) || (b === '-' && !after)) && (!a || CLOSE.includes(a))) out.push(c);
+  }
+  return out;
+}
+function fromPlaces(g) {
+  for (const t of g.toUpperCase().split(/[^A-ZÀ-ÿ]+/)) if (WORDS[t] || PLACES[t]) return WORDS[t] || PLACES[t];
   return '';
 }
 
 const groupCache = new Map();
-/** Language of a category ('' when it doesn't say) */
+/** Language of a category ('' when it doesn't say, or says it's mixed) */
 export function groupLang(g) {
   let l = groupCache.get(g);
-  if (l === undefined) {
-    l = fromTag(g) || fromFlag(g) || fromWords(g);
-    // a leading code without a separator: "AR NETFLIX", "FR FILMS"
-    if (!l) { const t = /^\s*([A-Z]{2,4})\s+\S/.exec(g || ''); if (t && CODES[t[1]]) l = CODES[t[1]]; }
-    // a trailing code: "Séries FR", "Netflix | EN"
-    if (!l) { const t = /[\s|\-–:]([A-Z]{2,3})\s*$/.exec(g || ''); if (t && CODES[t[1]]) l = CODES[t[1]]; }
-    groupCache.set(g, l);
-  }
+  if (l === undefined) { l = detectGroup(g || ''); groupCache.set(g, l); }
   return l;
+}
+function detectGroup(g) {
+  const marked = markedCodes(g);
+  const first = g.match(/[A-Za-zÀ-ÿ]+/)?.[0];
+  // a code at the very start: "EN - …", "|IN| …", "EN║ …", "EN ✪ MULTI-SUB", "AR NETFLIX"
+  let l = fromTag(g) || (marked[0] === first && groupCode(first)) || '';
+  if (!l) { const t = /^\s*([A-Z]{2,4})\s+\S/.exec(g); if (t) l = groupCode(t[1]); }
+  if (l) return l;
+  if (/MULTI/i.test(g)) return '';              // "[MULTISUB]", "MULTI║ NETFLIX", "MULTI-LANG": mixed, each title decides
+  l = fromFlag(g) || fromScript(g) || fromPlaces(g);
+  if (l) return l;
+  for (const c of marked) if ((l = groupCode(c))) return l;
+  // a trailing code: "Séries FR", "Netflix | EN"
+  const t = /[\s|\-–:]([A-Z]{2,3})\s*$/.exec(g); if (t && groupCode(t[1])) return groupCode(t[1]);
+  return '';
 }
 /** Language of a movie or series: its title's tag first, then its category */
 export const itemLang = (m) => fromTag(m.name) || fromFlag(m.name) || fromMarks(m.name) || groupLang(m.group);
