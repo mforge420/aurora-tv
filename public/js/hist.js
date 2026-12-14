@@ -19,7 +19,7 @@ export function normTitle(name) {
   s = s.replace(/\(\s*((?:19|20)\d\d)\s*\)/u, (_, y) => { year = y; return ' '; });   // (2024)
   if (!year) s = s.replace(/\s[-–]\s*((?:19|20)\d\d)\s*$/u, (_, y) => { year = y; return ' '; });   // " - 2024" at the end
   s = s.replace(/\s+(?:S\d{1,2}|Season\s*\d{1,2})\s*$/iu, '');           // "… S01", "… Season 2"
-  s = s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/gu, '');
+  s = s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');   // accents and other marks (same rule as the Apple TV)
   s = s.replace(/&/gu, ' and ').replace(/['’`]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   return { title: s, year };
 }
