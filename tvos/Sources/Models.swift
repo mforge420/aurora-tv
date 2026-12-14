@@ -75,6 +75,15 @@ struct Episode: Codable, Identifiable, Hashable {
     var still: String?
     var plot: String?
     var duration: String?
+    var aired: String? = nil            // "2023-10-12" as the provider gives it
+}
+
+/// "2023-10-12" → "12 Oct 2023" in the TV's language; nil when there's no usable date
+func airDateText(_ s: String?) -> String? {
+    guard let s, s.count >= 10 else { return nil }
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+    guard let d = f.date(from: String(s.prefix(10))), Calendar.current.component(.year, from: d) > 1900 else { return nil }
+    return d.formatted(date: .abbreviated, time: .omitted)
 }
 
 /// Provider rating without the placeholder 10s some panels use for "no rating"

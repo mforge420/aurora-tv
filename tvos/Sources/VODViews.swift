@@ -420,7 +420,8 @@ private struct EpisodeRow: View {
                     if watched { Image(systemName: "checkmark.circle.fill").font(.system(size: 24)) }
                 }
                 if let p = e.plot { Text(p).font(.system(size: 20)).lineLimit(2).opacity(0.8) }
-                if let d = e.duration { Text(d).font(.system(size: 18)).opacity(0.65) }
+                let meta = [airDateText(e.aired), e.duration].compactMap { $0 }
+                if !meta.isEmpty { Text(meta.joined(separator: "  ·  ")).font(.system(size: 18)).opacity(0.65) }
             }
             Spacer(minLength: 0)
         }

@@ -162,7 +162,9 @@ extension XtreamClient {
                                url: "\(base)/series/\(u)/\(p)/\(id).\(ext)",
                                still: nonEmpty(jstr(i["movie_image"])) ?? nonEmpty(jstr(i["cover_big"])) ?? Self.firstString(i["backdrop_path"]),
                                plot: nonEmpty(jstr(i["plot"])) ?? nonEmpty(jstr(i["description"])) ?? nonEmpty(jstr(i["overview"])),
-                               duration: nonEmpty(jstr(i["duration"]))))
+                               duration: nonEmpty(jstr(i["duration"])),
+                               aired: nonEmpty(jstr(i["air_date"])) ?? nonEmpty(jstr(i["releasedate"])) ?? nonEmpty(jstr(i["release_date"]))
+                                   ?? nonEmpty(jstr(e["air_date"])) ?? nonEmpty(jstr(e["releasedate"]))))
         }
         if let d = r["episodes"] as? [String: Any] {
             for (k, v) in d { for e in v as? [[String: Any]] ?? [] { add(e, season: Int(k)) } }

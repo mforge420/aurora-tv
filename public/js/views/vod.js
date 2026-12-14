@@ -193,6 +193,7 @@ async function openSeries(s, { focusEp } = {}) {
             plot: pick('plot', 'description', 'overview', 'desc'),
             img: pick('movie_image', 'cover_big', 'still_path', 'cover', 'thumbnail', 'image', 'stream_icon'),
             dur: pick('duration') || (ei.duration_secs ? fmtDuration(+ei.duration_secs) : ''),
+            aired: pick('air_date', 'releasedate', 'release_date'),
           };
         }).sort((a, b) => a.episode - b.episode));
       }
@@ -259,6 +260,12 @@ async function openSeries(s, { focusEp } = {}) {
     clearTimeout(seasonT);
     if (now) drawEpisodes(); else seasonT = setTimeout(drawEpisodes, 180);
   }
+  // "2023-10-12" → "12 Oct 2023"
+  const airDate = (a) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(a || '');
+    if (!m || +m[1] < 1900) return '';
+    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  };
   const left = (r) => { const m = Math.max(1, Math.round((r.dur - r.pos) / 60)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${m} min left`; };
   const fallbackArt = (Array.isArray(info.backdrop_path) ? info.backdrop_path[0] : info.backdrop_path) || s.backdrop || info.cover || s.cover || '';
   const epArt = (e) => e.img || fallbackArt;
@@ -278,7 +285,7 @@ async function openSeries(s, { focusEp } = {}) {
       h('div.ep-text',
         up && h('span.ep-up', 'UP NEXT'),
         h('b', h('span.ep-num', `E${e.episode}`), e.title),
-        h('small.ep-state', w ? 'Watched' : r ? left(r) : (e.dur || '')),
+        h('small.ep-state', [w ? 'Watched' : r ? left(r) : e.dur, airDate(e.aired)].filter(Boolean).join(' · ')),
         e.plot && h('p.small.muted', e.plot)));
     btn.__ep = e;
     return btn;

@@ -1,8 +1,9 @@
 {
-    "versionCode": 48,
-    "versionName": "1.0.47",
+    "versionCode": 49,
+    "versionName": "1.0.48",
     "url": "https://github.com/mforge420/aurora-tv/raw/main/android/LumoraTV-1.0.0.apk",
     "notes": [
+        "Episodes now show the date they first aired (when the provider includes it)",
         "Movie & series language: whole sections in other languages are now hidden too \u2014 categories like \"VOD - ACTION [FR]\", \"SRS | EN - \u2026\", \"AR\u2551 \u2026\", \"SRS - ITALY\", Ramadan and Arabic-named sections. Mixed \"MULTISUB\" sections stay but show only titles in your language",
         "Shared watch history: watched episodes and movies, resume positions, favourites and the last episode watched follow you across your playlists and devices"
     ]

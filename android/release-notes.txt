@@ -1,2 +1,3 @@
+- Episodes now show the date they first aired (when the provider includes it)
 - Movie & series language: whole sections in other languages are now hidden too — categories like "VOD - ACTION [FR]", "SRS | EN - …", "AR║ …", "SRS - ITALY", Ramadan and Arabic-named sections. Mixed "MULTISUB" sections stay but show only titles in your language
 - Shared watch history: watched episodes and movies, resume positions, favourites and the last episode watched follow you across your playlists and devices
