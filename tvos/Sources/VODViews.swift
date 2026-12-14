@@ -295,6 +295,20 @@ struct SeriesDetailView: View {
 
     private var seasons: [Int] { Array(Set(info.episodes.map(\.season))).sorted() }
     private var episodes: [Episode] { info.episodes.filter { $0.season == season } }
+    private func seasonWatched(_ s: Int) -> Bool {
+        let eps = info.episodes.filter { $0.season == s }
+        return !eps.isEmpty && eps.allSatisfy { vod.watched.contains($0.id) }
+    }
+    /// "3/10" when part of a season is watched
+    private func seasonCount(_ s: Int) -> String? {
+        let eps = info.episodes.filter { $0.season == s }
+        let w = eps.filter { vod.watched.contains($0.id) }.count
+        return w > 0 && w < eps.count ? "\(w)/\(eps.count)" : nil
+    }
+    /// Marks every episode of the season watched, or (when it already is) not watched
+    private func toggleSeason(_ s: Int) {
+        vod.setWatched(info.episodes.filter { $0.season == s }.map(\.id), !seasonWatched(s))
+    }
 
     var body: some View {
         ZStack {
@@ -312,12 +326,29 @@ struct SeriesDetailView: View {
                     if let p = info.plot ?? series.plot { Text(p).font(.system(size: 23)).lineLimit(3).foregroundStyle(.white.opacity(0.9)) }
                     if !loaded { HStack(spacing: 12) { ProgressView(); Text("Loading episodes…") }.font(.system(size: 24)) }
                     else if info.episodes.isEmpty { Text("No episodes found").font(.system(size: 24)).foregroundStyle(Theme.text2) }
-                    if seasons.count > 1 {
+                    if !episodes.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
-                                ForEach(seasons, id: \.self) { s in
-                                    Button("Season \(s)") { season = s }.buttonStyle(PillStyle(primary: s == season))
+                                if seasons.count > 1 {
+                                    ForEach(seasons, id: \.self) { s in
+                                        Button { season = s } label: {
+                                            HStack(spacing: 8) {
+                                                Text("Season \(s)")
+                                                if seasonWatched(s) { Image(systemName: "checkmark.circle.fill") }
+                                                else if let c = seasonCount(s) { Text(c).font(.system(size: 20, weight: .semibold)).opacity(0.75) }
+                                            }
+                                        }
+                                        .buttonStyle(PillStyle(primary: s == season))
+                                        .contextMenu {
+                                            Button(seasonWatched(s) ? "Mark season \(s) as not watched" : "Mark season \(s) as watched") { toggleSeason(s) }
+                                        }
+                                    }
                                 }
+                                Button { toggleSeason(season) } label: {
+                                    Label(seasonWatched(season) ? "Season watched" : "Mark season watched",
+                                          systemImage: seasonWatched(season) ? "checkmark.circle.fill" : "checkmark.circle")
+                                }
+                                .buttonStyle(PillStyle())
                             }
                             .padding(.vertical, 14).padding(.horizontal, 6)
                         }
@@ -329,6 +360,10 @@ struct SeriesDetailView: View {
                                     .buttonStyle(RowStyle(height: 150))
                                     .contextMenu {
                                         Button(vod.watched.contains(e.id) ? "Mark as not watched" : "Mark as watched") { vod.setWatched(e.id, !vod.watched.contains(e.id)) }
+                                        Button("Mark watched up to here") {
+                                            if let i = info.episodes.firstIndex(where: { $0.id == e.id }) { vod.setWatched(info.episodes[...i].map(\.id), true) }
+                                        }
+                                        Button(seasonWatched(e.season) ? "Mark season \(e.season) as not watched" : "Mark season \(e.season) as watched") { toggleSeason(e.season) }
                                         if vod.resumePosition(e.id) > 0 { Button("Play from start") { start(e, fromStart: true) } }
                                     }
                             }

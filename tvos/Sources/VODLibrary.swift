@@ -271,6 +271,20 @@ final class VODLibrary: ObservableObject {
         History.shared.changed(id)
     }
 
+    /// Several at once (a whole season): one save and one refresh
+    func setWatched(_ ids: [String], _ on: Bool) {
+        let now = Date().timeIntervalSince1970 * 1000
+        for id in ids {
+            if on { watched.insert(id); resume[id] = nil; watchedAt[id] = now } else { watched.remove(id); watchedAt[id] = nil }
+        }
+        d.set(Array(watched), forKey: "vod.watched")
+        d.set(watchedAt, forKey: "vod.watchedAt")
+        d.set(resume, forKey: "vod.resume")
+        version += 1
+        TopShelf.shared.publish()
+        for id in ids { History.shared.changed(id) }
+    }
+
     // MARK: shared history (from other devices / playlists): no echo back to History
     /// A movie or episode as another device left it, if that's newer than what this TV has
     func applyHistory(id: String, t: Double, watchedAt w: Double, position: Double, duration: Double, fav: Int?) {
