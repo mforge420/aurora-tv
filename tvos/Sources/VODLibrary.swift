@@ -179,15 +179,23 @@ final class VODLibrary: ObservableObject {
         let mine = c.movies.filter { !hidden.contains($0.group) }       // continue watching & favourites: every language
         let list = mine.filter { keep($0) }
         switch group {
-        case Self.continueGroup: return continueItems(.movies).compactMap { id in mine.first { $0.id == id } }
+        case Self.continueGroup: return inMyLanguage(continueItems(.movies).compactMap { id in mine.first { $0.id == id } }, keep: keep, key: { History.movieKey($0.name) })
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
         case Self.topGroup:
             let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
             return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
-        case Self.favGroup: return mine.filter { favs.contains($0.id) }
+        case Self.favGroup: return inMyLanguage(mine.filter { favs.contains($0.id) }, keep: keep, key: { History.movieKey($0.name) })
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }
         }
+    }
+
+    /// Favourites and Continue watching: shared history marks every language version of a title, so show the one in the
+    /// chosen language and drop the others; a title only found in another language stays (it was picked on purpose).
+    private func inMyLanguage<T>(_ items: [T], keep: (T) -> Bool, key: (T) -> String) -> [T] {
+        guard !lang.isEmpty else { return items }
+        let mineKeys = Set(items.filter(keep).map(key))
+        return items.filter { keep($0) || !mineKeys.contains(key($0)) }
     }
 
     func series(in group: String) -> [Series] {
@@ -196,12 +204,12 @@ final class VODLibrary: ObservableObject {
         let mine = c.series.filter { !hidden.contains($0.group) }
         let list = mine.filter { keep($0) }
         switch group {
-        case Self.continueGroup: return recentSeries.compactMap { id in mine.first { $0.id == id } }
+        case Self.continueGroup: return inMyLanguage(recentSeries.compactMap { id in mine.first { $0.id == id } }, keep: keep, key: { History.seriesKey($0.name) })
         case Self.recentGroup: return Array(list.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(200))
         case Self.topGroup:
             let s = Dictionary(list.compactMap { m in Self.score(m.id, m.rating).map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
             return Array(list.filter { s[$0.id] != nil }.sorted { s[$0.id]! > s[$1.id]! }.prefix(200))
-        case Self.favGroup: return mine.filter { favs.contains($0.id) }
+        case Self.favGroup: return inMyLanguage(mine.filter { favs.contains($0.id) }, keep: keep, key: { History.seriesKey($0.name) })
         case Self.allGroup: return list
         default: return list.filter { $0.group == group }
         }
