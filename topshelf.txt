@@ -1,0 +1,94 @@
+{
+  "BuildMachineOSBuild" => "24H241"
+  "CFBundleDevelopmentRegion" => "en"
+  "CFBundleDisplayName" => "Lumora TV Top Shelf"
+  "CFBundleExecutable" => "LumoraTopShelf"
+  "CFBundleIdentifier" => "app.lumoratv.tv.topshelf"
+  "CFBundleInfoDictionaryVersion" => "6.0"
+  "CFBundleName" => "LumoraTopShelf"
+  "CFBundlePackageType" => "XPC!"
+  "CFBundleShortVersionString" => "0.17.0"
+  "CFBundleSupportedPlatforms" => [
+    0 => "AppleTVSimulator"
+  ]
+  "CFBundleVersion" => "33"
+  "DTCompiler" => "com.apple.compilers.llvm.clang.1_0"
+  "DTPlatformBuild" => "22L572"
+  "DTPlatformName" => "appletvsimulator"
+  "DTPlatformVersion" => "18.5"
+  "DTSDKBuild" => "22L572"
+  "DTSDKName" => "appletvsimulator18.5"
+  "DTXcode" => "1640"
+  "DTXcodeBuild" => "16F6"
+  "LumoraAppGroup" => "group.app.lumoratv.tv"
+  "MinimumOSVersion" => "17.0"
+  "NSAppTransportSecurity" => {
+    "NSAllowsArbitraryLoads" => 1
+  }
+  "NSExtension" => {
+    "NSExtensionPointIdentifier" => "com.apple.tv-top-shelf"
+    "NSExtensionPrincipalClass" => "LumoraTopShelf.ContentProvider"
+  }
+  "UIDeviceFamily" => [
+    0 => 3
+  ]
+}
+tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns:
+total 0
+drwxr-xr-x   3 runner  staff   96 Dec 14 17:31 .
+drwxr-xr-x  10 runner  staff  320 Dec 14 17:31 ..
+drwxr-xr-x   6 runner  staff  192 Dec 14 17:31 LumoraTopShelf.appex
+
+tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex:
+total 448
+-rwxr-xr-x  1 runner  staff   16760 Dec 14 17:31 __preview.dylib
+drwxr-xr-x  6 runner  staff     192 Dec 14 17:31 .
+drwxr-xr-x  3 runner  staff      96 Dec 14 17:31 ..
+-rw-r--r--  1 runner  staff    1047 Dec 14 17:31 Info.plist
+-rwxr-xr-x  1 runner  staff   37248 Dec 14 17:31 LumoraTopShelf
+-rwxr-xr-x  1 runner  staff  160312 Dec 14 17:31 LumoraTopShelf.debug.dylib
+== otool -L
+tvos/build/Build/Products/Debug-appletvsimulator/LumoraTV.app/PlugIns/LumoraTopShelf.appex/LumoraTopShelf:
+	@rpath/LumoraTopShelf.debug.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+== entry point
+       cmd LC_MAIN
+   cmdsize 24
+  entryoff 1952
+ stacksize 0
+== symbols
+00000001000007a0 (__TEXT,__text) external ___debug_blank_executor_main
+== run directly
+Child process terminated with signal 5: Trace/BPT trap
+spawn done
+== pluginkit
+     app.lumoratv.tv.topshelf(0.17.0)
+	            Path = /Users/runner/Library/Developer/CoreSimulator/Devices/5DB17DEA-26C9-4759-9225-3931E9626E5C/data/Containers/Bundle/Application/0EC5E3CC-0E6A-4617-92C7-76637F9FEDEB/LumoraTV.app/PlugIns/LumoraTopShelf.appex
+	            UUID = 50BA5918-AF66-4358-A906-68E385CCEE11
+	       Timestamp = 2026-12-14 17:32:45 +0000
+	             SDK = com.apple.tv-top-shelf
+	   Parent Bundle = /Users/runner/Library/Developer/CoreSimulator/Devices/5DB17DEA-26C9-4759-9225-3931E9626E5C/data/Containers/Bundle/Application/0EC5E3CC-0E6A-4617-92C7-76637F9FEDEB/LumoraTV.app
+	    Display Name = Lumora TV Top Shelf
+	      Short Name = Lumora TV Top Shelf
+	     Parent Name = Lumora TV
+
+ (1 plug-in)
+	     Parent Name = PineBoard
+
+     app.lumoratv.tv.topshelf(0.17.0)
+	            Path = /Users/runner/Library/Developer/CoreSimulator/Devices/5DB17DEA-26C9-4759-9225-3931E9626E5C/data/Containers/Bundle/Application/0EC5E3CC-0E6A-4617-92C7-76637F9FEDEB/LumoraTV.app/PlugIns/LumoraTopShelf.appex
+	            UUID = 50BA5918-AF66-4358-A906-68E385CCEE11
+	       Timestamp = 2026-12-14 17:32:45 +0000
+	             SDK = com.apple.tv-top-shelf
+	   Parent Bundle = /Users/runner/Library/Developer/CoreSimulator/Devices/5DB17DEA-26C9-4759-9225-3931E9626E5C/data/Containers/Bundle/Application/0EC5E3CC-0E6A-4617-92C7-76637F9FEDEB/LumoraTV.app
+	    Display Name = Lumora TV Top Shelf
+	      Short Name = Lumora TV Top Shelf
+	     Parent Name = Lumora TV
+
+     com.apple.voiceservices.diagnosticextension(1.0)
+	            Path = /Library/Developer/CoreSimulator/Volumes/tvOS_23K51/Library/Developer/CoreSimulator/Profiles/Runtimes/tvOS 26.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/VoiceServices.framework/PlugIns/VoiceServicesDiagnosticextension.appex
+	            UUID = 419259E2-437E-44B5-9D35-787C1AAD63BB
+	       Timestamp = 2026-12-14 17:32:00 +0000
+	             SDK = com.apple.diagnosticextensions-service
+	    Display Name = diagnosticextension
+	      Short Name = diagnosticextension

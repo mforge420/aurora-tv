@@ -1,0 +1,17 @@
+mock provider on http://127.0.0.1:9191
+node:internal/fs/streams:219
+      throw new ERR_OUT_OF_RANGE(
+      ^
+
+RangeError [ERR_OUT_OF_RANGE]: The value of "start" is out of range. It must be <= "end" (here: 2140240). Received 2140241
+    at new ReadStream (node:internal/fs/streams:219:13)
+    at Object.createReadStream (node:fs:3174:10)
+    at sendFile (/Users/runner/work/aurora-tv/aurora-tv/tvos/ci/mock-provider.js:24:6)
+    at Server.<anonymous> (/Users/runner/work/aurora-tv/aurora-tv/tvos/ci/mock-provider.js:81:111)
+    at Server.emit (node:events:519:28)
+    at parserOnIncoming (node:_http_server:1186:12)
+    at HTTPParser.parserOnHeadersComplete (node:_http_common:125:17) {
+  code: 'ERR_OUT_OF_RANGE'
+}
+
+Node.js v22.23.5

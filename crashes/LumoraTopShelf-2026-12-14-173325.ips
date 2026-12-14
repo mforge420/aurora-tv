@@ -1,0 +1,203 @@
+{"app_name":"LumoraTopShelf","timestamp":"2026-12-14 17:33:25.00 +0000","app_version":"0.17.0","slice_uuid":"45484885-07b2-354d-9a64-3bccfcd45fe4","build_version":"33","platform":8,"bundleID":"app.lumoratv.tv.topshelf","share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"macOS 15.8.3 (24H241)","roots_installed":0,"name":"LumoraTopShelf","incident_id":"421B4D81-E2EC-4CC9-8E8D-487D3F4B7BD7"}
+{
+  "uptime" : 460,
+  "procRole" : "Unspecified",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "VirtualMac2,1",
+  "coalitionID" : 1911,
+  "osVersion" : {
+    "train" : "macOS 15.8.3",
+    "build" : "24H241",
+    "releaseType" : "User"
+  },
+  "captureTime" : "2026-12-14 17:33:11.3973 +0000",
+  "codeSigningMonitor" : 0,
+  "incident" : "421B4D81-E2EC-4CC9-8E8D-487D3F4B7BD7",
+  "pid" : 9267,
+  "translated" : false,
+  "cpuType" : "ARM-64",
+  "roots_installed" : 0,
+  "bug_type" : "309",
+  "procLaunch" : "2026-12-14 17:33:10.9750 +0000",
+  "procStartAbsTime" : 11172522068,
+  "procExitAbsTime" : 11181811503,
+  "procName" : "LumoraTopShelf",
+  "procPath" : "\/Users\/USER\/*\/LumoraTV.app\/PlugIns\/LumoraTopShelf.appex\/LumoraTopShelf",
+  "bundleInfo" : {"CFBundleShortVersionString":"0.17.0","CFBundleVersion":"33","CFBundleIdentifier":"app.lumoratv.tv.topshelf"},
+  "parentProc" : "launchd_sim",
+  "parentPid" : 7508,
+  "coalitionName" : "com.apple.CoreSimulator.SimDevice.5DB17DEA-26C9-4759-9225-3931E9626E5C",
+  "crashReporterKey" : "08B76F87-E642-19BE-E05A-EFF5EFB44C8D",
+  "appleIntelligenceStatus" : {"reasons":["deviceNotCapable","countryLocationIneligible","countryBillingIneligible","selectedSiriLanguageIneligible"],"state":"unavailable"},
+  "responsiblePid" : 3690,
+  "responsibleProc" : "SimulatorTrampoline",
+  "codeSigningID" : "LumoraTopShelf",
+  "codeSigningTeamID" : "",
+  "codeSigningFlags" : 570556929,
+  "codeSigningValidationCategory" : 10,
+  "codeSigningTrustLevel" : 4294967295,
+  "codeSigningAuxiliaryInfo" : 0,
+  "instructionByteStream" : {"beforePC":"CJVE+egDAPkiAADwQuATkfNDAJHgQwCRARSAUpAKAJSoLzjQE40D+Q==","atPC":"IAAg1P9DAdH2VwKp9E8Dqf17BKn9AwGR8wMDqvQDAqr1AwGq9gMAqg=="},
+  "bootSessionUUID" : "87A55574-F18B-445D-B94D-620F89EE947C",
+  "sip" : "disabled",
+  "exception" : {"codes":"0x0000000000000001, 0x000000018045b530","rawCodes":[1,6447019312],"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},
+  "termination" : {"flags":0,"code":5,"namespace":"SIGNAL","indicator":"Trace\/BPT trap: 5","byProc":"exc handler","byPid":9267},
+  "os_fault" : {"process":"LumoraTopShelf"},
+  "extMods" : {"caller":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"system":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"targeted":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"warnings":0},
+  "faultingThread" : 0,
+  "threads" : [{"triggered":true,"id":31056,"threadState":{"x":[{"value":100},{"value":6447055669},{"value":0},{"value":6163946580},{"value":283101448},{"value":16},{"value":7305798977971385120},{"value":6163946027},{"value":8332316672,"symbolLocation":16,"symbol":"_OBJC_PROTOCOL_$_OS_xpc_fd"},{"value":10067594223142240307},{"value":91},{"value":8243121276083728998},{"value":7885647255506088545},{"value":7305798977971385120},{"value":3343197476998177312},{"value":2322280104427864864},{"value":6446470720,"symbolLocation":0,"symbol":"free"},{"value":5},{"value":0},{"value":6163946480},{"value":0},{"value":0},{"value":0},{"value":105553128850496},{"value":16140901064495857664},{"value":105553169744064},{"value":0},{"value":105553118373824},{"value":105553140384576}],"flavor":"ARM_THREAD_STATE64","lr":{"value":6447019304},"cpsr":{"value":1610616832},"fp":{"value":6163946656},"sp":{"value":6163946464},"esr":{"value":4060086273,"description":"(Breakpoint) brk 1"},"pc":{"value":6447019312,"matchesCrashFrame":1},"far":{"value":0}},"queue":"com.apple.main-thread","frames":[{"imageOffset":222512,"symbol":"_xpc_copy_xpcservice_dictionary.cold.2","symbolLocation":60,"imageIndex":6},{"imageOffset":120348,"symbol":"_xpc_copy_xpcservice_dictionary","symbolLocation":128,"imageIndex":6},{"imageOffset":116924,"symbol":"_xpc_connection_create_service_listener","symbolLocation":56,"imageIndex":6},{"imageOffset":118180,"symbol":"xpc_main","symbolLocation":28,"imageIndex":6},{"imageOffset":10069648,"symbol":"-[NSXPCListener resume]","symbolLocation":256,"imageIndex":7},{"imageOffset":87240,"imageIndex":8},{"imageOffset":86896,"imageIndex":8},{"imageOffset":86136,"imageIndex":8},{"imageOffset":88048,"imageIndex":8},{"imageOffset":189372,"symbol":"EXExtensionMain(_:_:)","symbolLocation":708,"imageIndex":9},{"imageOffset":9354576,"symbol":"NSExtensionMain","symbolLocation":172,"imageIndex":7},{"imageOffset":4303000528,"imageIndex":10},{"imageOffset":27544,"symbol":"start","symbolLocation":6076,"imageIndex":0}]},{"id":31089,"frames":[{"imageOffset":6532,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":5}],"threadState":{"x":[{"value":6164508672},{"value":5379},{"value":6163972096},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":4096},"fp":{"value":0},"sp":{"value":6164508672},"esr":{"value":1442840704,"description":" Address size fault"},"pc":{"value":4305951108},"far":{"value":0}}},{"id":31094,"frames":[{"imageOffset":6532,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":5}],"threadState":{"x":[{"value":6165082112},{"value":10499},{"value":6164545536},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":4096},"fp":{"value":0},"sp":{"value":6165082112},"esr":{"value":1442840704,"description":" Address size fault"},"pc":{"value":4305951108},"far":{"value":0}}}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 4303863808,
+    "size" : 638976,
+    "uuid" : "a1ee9680-226e-3dba-a14c-8c93eea2e129",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4302929920,
+    "CFBundleShortVersionString" : "0.17.0",
+    "CFBundleIdentifier" : "app.lumoratv.tv.topshelf",
+    "size" : 16384,
+    "uuid" : "45484885-07b2-354d-9a64-3bccfcd45fe4",
+    "path" : "\/Users\/USER\/*\/LumoraTV.app\/PlugIns\/LumoraTopShelf.appex\/LumoraTopShelf",
+    "name" : "LumoraTopShelf",
+    "CFBundleVersion" : "33"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4305272832,
+    "size" : 49152,
+    "uuid" : "6d9eae96-09be-3cd2-9b02-a9b4c1a15a15",
+    "path" : "\/Users\/USER\/*\/LumoraTV.app\/PlugIns\/LumoraTopShelf.appex\/LumoraTopShelf.debug.dylib",
+    "name" : "LumoraTopShelf.debug.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4305108992,
+    "size" : 32768,
+    "uuid" : "647c154d-6b03-3b36-aa2e-61d0866e258e",
+    "path" : "\/usr\/lib\/system\/libsystem_platform.dylib",
+    "name" : "libsystem_platform.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4306780160,
+    "size" : 245760,
+    "uuid" : "1276426e-54db-3005-acc0-ef8649c1fabb",
+    "path" : "\/usr\/lib\/system\/libsystem_kernel.dylib",
+    "name" : "libsystem_kernel.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4305944576,
+    "size" : 65536,
+    "uuid" : "c3713758-1713-35a7-a366-cfdcd4386655",
+    "path" : "\/usr\/lib\/system\/libsystem_pthread.dylib",
+    "name" : "libsystem_pthread.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 6446796800,
+    "size" : 283456,
+    "uuid" : "c7ffaf74-7ef6-33bc-a911-2e55cc0e4085",
+    "path" : "\/Volumes\/VOLUME\/*\/libxpc.dylib",
+    "name" : "libxpc.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 6461648896,
+    "CFBundleShortVersionString" : "6.9",
+    "CFBundleIdentifier" : "com.apple.Foundation",
+    "size" : 14084640,
+    "uuid" : "765ef7a8-950c-3916-891f-f37401f0ef13",
+    "path" : "\/Volumes\/VOLUME\/*\/Foundation.framework\/Foundation",
+    "name" : "Foundation",
+    "CFBundleVersion" : "4201"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 6587072512,
+    "CFBundleShortVersionString" : "1.0",
+    "CFBundleIdentifier" : "com.apple.pluginkit.framework",
+    "size" : 222560,
+    "uuid" : "61034930-0804-33f0-bcb8-e5aebb27a66d",
+    "path" : "\/Volumes\/VOLUME\/*\/PlugInKit.framework\/PlugInKit",
+    "name" : "PlugInKit",
+    "CFBundleVersion" : "1"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 7227240448,
+    "CFBundleShortVersionString" : "97",
+    "CFBundleIdentifier" : "com.apple.ExtensionFoundation",
+    "size" : 1087040,
+    "uuid" : "688e780e-c327-39a0-9493-805ffa099905",
+    "path" : "\/Volumes\/VOLUME\/*\/ExtensionFoundation.framework\/ExtensionFoundation",
+    "name" : "ExtensionFoundation",
+    "CFBundleVersion" : "97"
+  },
+  {
+    "size" : 0,
+    "source" : "A",
+    "base" : 0,
+    "uuid" : "00000000-0000-0000-0000-000000000000"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 6446301184,
+    "size" : 263848,
+    "uuid" : "2a0d01e1-1053-31a5-a3c9-38d3bf2b243c",
+    "path" : "\/Volumes\/VOLUME\/*\/libsystem_malloc.dylib",
+    "name" : "libsystem_malloc.dylib"
+  }
+],
+  "sharedCache" : {
+  "base" : 6442450944,
+  "size" : 2837659648,
+  "uuid" : "18101018-d14a-39e6-9c3c-78d681ba9bb0"
+},
+  "vmSummary" : "ReadOnly portion of Libraries: Total=1.0G resident=0K(0%) swapped_out_or_unallocated=1.0G(100%)\nWritable regions: Total=549.8M written=1237K(0%) resident=1237K(0%) swapped_out=0K(0%) unallocated=548.6M(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nActivity Tracing                   256K        1 \nKernel Alloc Once                   32K        1 \nMALLOC                           539.1M       15 \nMALLOC guard page                   64K        4 \nSTACK GUARD                       56.0M        3 \nStack                             9264K        3 \nVM_ALLOCATE                        128K        1 \n__DATA                            6729K      308 \n__DATA_CONST                      39.2M      330 \n__DATA_DIRTY                        91K       12 \n__FONT_DATA                        2352        1 \n__LINKEDIT                       731.8M        7 \n__OBJC_RO                         37.9M        1 \n__OBJC_RW                         1674K        1 \n__TEXT                           288.4M      336 \n__TPRO_CONST                       148K        2 \ndyld private memory                3.4G        6 \nmapped file                       36.8M        9 \npage table in kernel              1237K        1 \nshared memory                       16K        1 \n===========                     =======  ======= \nTOTAL                              5.1G     1043 \n",
+  "legacyInfo" : {
+  "threadTriggered" : {
+    "queue" : "com.apple.main-thread"
+  }
+},
+  "logWritingSignature" : "fee3db3588f8040e40f7c73590038c51f1a2815e",
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "63508950b3714d3622fc77f7",
+      "factorPackIds" : {
+        "SIRI_MEMORY_SYNC_CONFIG" : "6526e111d0c9ce2f459b54a8"
+      },
+      "deploymentId" : 240000015
+    },
+    {
+      "rolloutId" : "6297d96be2c9387df974efa4",
+      "factorPackIds" : {
+
+      },
+      "deploymentId" : 240000032
+    }
+  ],
+  "experiments" : [
+
+  ]
+}
+}
